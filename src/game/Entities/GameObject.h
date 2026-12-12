@@ -899,6 +899,8 @@ class GameObject : public WorldObject
 
         SpellEntry const* GetSpellForLock(Player const* player) const;
         bool KeepsLockWhenOpened() const;
+        static bool IsResourceNode(GameObjectInfo const* goinfo);
+        static uint32 ComputeDynamicResourceRespawnDelay(Map const* map, GameObjectInfo const* goinfo, float x, float y, float z, uint32 zoneId, uint32 baseDelay);
 
         float GetStationaryX() const { if (GetGOInfo()->type != GAMEOBJECT_TYPE_MO_TRANSPORT) return m_stationaryPosition.GetPositionX(); return 0.f; }
         float GetStationaryY() const { if (GetGOInfo()->type != GAMEOBJECT_TYPE_MO_TRANSPORT) return m_stationaryPosition.GetPositionY(); return 0.f; }

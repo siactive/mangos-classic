@@ -701,6 +701,9 @@ void GameObject::Update(const uint32 diff)
                         m_respawnDelay = GetGameObjectGroup()->GetRandomRespawnTime();
                     else if (GameObjectData const* data = sObjectMgr.GetGOData(GetDbGuid()))
                         m_respawnDelay = data->GetRandomRespawnTime();
+
+                    if (m_respawnDelay && IsResourceNode(GetGOInfo()))
+                        m_respawnDelay = ComputeDynamicResourceRespawnDelay(GetMap(), GetGOInfo(), GetPositionX(), GetPositionY(), GetPositionZ(), GetZoneId(), m_respawnDelay);
                 }
             }
             else if (m_respawnOverrideOnce)
@@ -2640,6 +2643,93 @@ SpellEntry const* GameObject::GetSpellForLock(Player const* player) const
     }
 
     return nullptr;
+}
+
+bool GameObject::IsResourceNode(GameObjectInfo const* goinfo)
+{
+    if (!goinfo || goinfo->type != GAMEOBJECT_TYPE_CHEST || goinfo->chest.questId != 0)
+        return false;
+
+    uint32 const lockId = goinfo->GetLockId();
+    if (!lockId)
+        return false;
+
+    LockEntry const* lock = sLockStore.LookupEntry(lockId);
+    if (!lock)
+        return false;
+
+    for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+    {
+        if (lock->Type[i] == LOCK_KEY_SKILL && (lock->Index[i] == LOCKTYPE_HERBALISM || lock->Index[i] == LOCKTYPE_MINING))
+            return true;
+    }
+
+    return false;
+}
+
+uint32 GameObject::ComputeDynamicResourceRespawnDelay(Map const* map, GameObjectInfo const* goinfo, float x, float y, float z, uint32 zoneId, uint32 baseDelay)
+{
+    if (!map || !map->IsContinent() || baseDelay == 0 || !IsResourceNode(goinfo))
+        return baseDelay;
+
+    bool const dynEnabled = sWorld.getConfig(CONFIG_BOOL_DYNAMIC_RESPAWN_RESOURCE_ENABLED);
+    float const baseRate = sWorld.getConfig(CONFIG_FLOAT_RATE_RESOURCE_RESPAWN);
+    if (!dynEnabled && baseRate == 1.0f)
+        return baseDelay;
+
+    uint32 const rareThreshold = sWorld.getConfig(CONFIG_UINT32_DYNAMIC_RESPAWN_RESOURCE_RARE_THRESHOLD);
+    bool const isRare = (baseDelay >= rareThreshold);
+
+    float effectiveDelay = static_cast<float>(baseDelay) * baseRate;
+
+    if (dynEnabled)
+    {
+        if (zoneId == 0 && map->GetTerrain())
+            zoneId = map->GetTerrain()->GetZoneId(x, y, z);
+
+        uint32 zonePlayers = 0;
+        constexpr float kFallbackRangeSq = 600.0f * 600.0f;
+
+        for (auto const& itr : map->GetPlayers())
+        {
+            Player const* player = itr.getSource();
+            if (!player || !player->IsInWorld() || !player->IsAlive() || player->IsGameMaster() || player->IsTaxiFlying())
+                continue;
+
+            if (zoneId != 0)
+            {
+                if (player->GetZoneId() == zoneId)
+                    ++zonePlayers;
+            }
+            else
+            {
+                float const dx = player->GetPositionX() - x;
+                float const dy = player->GetPositionY() - y;
+                if ((dx * dx + dy * dy) <= kFallbackRangeSq)
+                    ++zonePlayers;
+            }
+        }
+
+        uint32 const threshold = sWorld.getConfig(CONFIG_UINT32_DYNAMIC_RESPAWN_RESOURCE_THRESHOLD);
+        float const scalePerPlayer = sWorld.getConfig(CONFIG_FLOAT_DYNAMIC_RESPAWN_RESOURCE_SCALE);
+        if (zonePlayers > threshold && scalePerPlayer > 0.0f)
+        {
+            float const maxSpeedup = sWorld.getConfig(isRare
+                ? CONFIG_FLOAT_DYNAMIC_RESPAWN_RESOURCE_RARE_MAX_SPEEDUP
+                : CONFIG_FLOAT_DYNAMIC_RESPAWN_RESOURCE_MAX_SPEEDUP);
+            float speedup = 1.0f + static_cast<float>(zonePlayers - threshold) * scalePerPlayer;
+            if (speedup > maxSpeedup)
+                speedup = maxSpeedup;
+            effectiveDelay /= speedup;
+        }
+    }
+
+    uint32 const minTime = sWorld.getConfig(isRare
+        ? CONFIG_UINT32_DYNAMIC_RESPAWN_RESOURCE_RARE_MIN_TIME
+        : CONFIG_UINT32_DYNAMIC_RESPAWN_RESOURCE_MIN_TIME);
+    uint32 const floorTime = std::min(baseDelay, minTime);
+    uint32 const result = effectiveDelay <= 0.0f ? 0u : static_cast<uint32>(std::lround(effectiveDelay));
+    return std::max(result, floorTime);
 }
 
 // A door or a button that closes by itself keeps its lock when a spell opens it outside instances, as its closing gives

@@ -86,6 +86,12 @@ void SpawnGroup::RemoveObject(WorldObject* wo)
                 if (creature->IsEligibleForDynamicRespawn())
                     cooldownDelay = Creature::ComputeDynamicRespawnDelay(&m_map, creature->GetRespawnPosition(), cooldownDelay);
             }
+            else if (wo->GetTypeId() == TYPEID_GAMEOBJECT)
+            {
+                GameObject const* go = static_cast<GameObject const*>(wo);
+                if (GameObject::IsResourceNode(go->GetGOInfo()))
+                    cooldownDelay = GameObject::ComputeDynamicResourceRespawnDelay(&m_map, go->GetGOInfo(), go->GetPositionX(), go->GetPositionY(), go->GetPositionZ(), go->GetZoneId(), cooldownDelay);
+            }
             m_cooldown = m_map.GetCurrentClockTime() + std::chrono::seconds(cooldownDelay);
         }
         else if (m_chosenSquad != -1) // avoid instant respawn artifacts - schedule respawn so full group is around after full wipe

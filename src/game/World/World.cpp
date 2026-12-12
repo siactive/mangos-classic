@@ -591,6 +591,15 @@ void World::LoadConfigSettings(bool reload)
     setConfigMinMax(CONFIG_UINT32_DYNAMIC_RESPAWN_MIN_TIME, "DynamicRespawn.MinTime", 15, 5, 3600);
     setConfigMinMax(CONFIG_UINT32_DYNAMIC_RESPAWN_LOOTED_CORPSE_DELAY, "DynamicRespawn.LootedCorpseDelay", 8, 1, 300);
     setConfigMinMax(CONFIG_UINT32_DYNAMIC_RESPAWN_UNLOOTED_CORPSE_MIN, "DynamicRespawn.UnlootedCorpseMin", 35, 5, 600);
+    setConfig(CONFIG_BOOL_DYNAMIC_RESPAWN_RESOURCE_ENABLED, "DynamicRespawn.ResourceEnabled", false);
+    setConfigMinMax(CONFIG_FLOAT_RATE_RESOURCE_RESPAWN, "Rate.Resource.Respawn", 1.0f, 0.1f, 10.0f);
+    setConfigMinMax(CONFIG_UINT32_DYNAMIC_RESPAWN_RESOURCE_THRESHOLD, "DynamicRespawn.ResourceThreshold", 10, 0, 500);
+    setConfigMinMax(CONFIG_FLOAT_DYNAMIC_RESPAWN_RESOURCE_SCALE, "DynamicRespawn.ResourceScalePerPlayer", 0.04f, 0.0f, 5.0f);
+    setConfigMinMax(CONFIG_FLOAT_DYNAMIC_RESPAWN_RESOURCE_MAX_SPEEDUP, "DynamicRespawn.ResourceMaxSpeedup", 4.0f, 1.0f, 20.0f);
+    setConfigMinMax(CONFIG_UINT32_DYNAMIC_RESPAWN_RESOURCE_MIN_TIME, "DynamicRespawn.ResourceMinTime", 75, 15, 3600);
+    setConfigMinMax(CONFIG_UINT32_DYNAMIC_RESPAWN_RESOURCE_RARE_THRESHOLD, "DynamicRespawn.ResourceRareThresholdSec", 1800, 60, 86400);
+    setConfigMinMax(CONFIG_FLOAT_DYNAMIC_RESPAWN_RESOURCE_RARE_MAX_SPEEDUP, "DynamicRespawn.ResourceRareMaxSpeedup", 2.0f, 1.0f, 10.0f);
+    setConfigMinMax(CONFIG_UINT32_DYNAMIC_RESPAWN_RESOURCE_RARE_MIN_TIME, "DynamicRespawn.ResourceRareMinTime", 1800, 300, 86400);
     setConfigMinMax(CONFIG_UINT32_BOT_REMOTE_COMBAT_UPDATE_INTERVAL, "BotRemoteCombatUpdateInterval", 0, 0, 2000);
 
     setConfigMinMax(CONFIG_UINT32_MAX_PRIMARY_TRADE_SKILL, "MaxPrimaryTradeSkill", 2, 0, 10);

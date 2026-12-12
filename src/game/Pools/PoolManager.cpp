@@ -493,7 +493,8 @@ void PoolGroup<GameObject>::Spawn1Object(MapPersistentState& mapState, PoolObjec
                 // if new spawn replaces a just despawned object, not instantly spawn but set respawn timer
                 if (!instantly)
                 {
-                    pGameobject->SetRespawnTime(data->GetRandomRespawnTime());
+                    uint32 respawnTime = GameObject::ComputeDynamicResourceRespawnDelay(dataMap, pGameobject->GetGOInfo(), data->posX, data->posY, data->posZ, pGameobject->GetZoneId(), data->GetRandomRespawnTime());
+                    pGameobject->SetRespawnTime(respawnTime);
                     if (sWorld.getConfig(CONFIG_BOOL_SAVE_RESPAWN_TIME_IMMEDIATELY))
                         pGameobject->SaveRespawnTime();
                 }
@@ -505,11 +506,11 @@ void PoolGroup<GameObject>::Spawn1Object(MapPersistentState& mapState, PoolObjec
             // for spawned by default object only
             if (data->spawntimesecsmin >= 0)
             {
-                uint32 respawnTime = data->GetRandomRespawnTime();
+                GameObjectInfo const* goinfo = ObjectMgr::GetGameObjectInfo(data->id);
+                uint32 respawnTime = GameObject::ComputeDynamicResourceRespawnDelay(dataMap, goinfo, data->posX, data->posY, data->posZ, 0, data->GetRandomRespawnTime());
                 mapState.SaveGORespawnTime(obj->guid, time(nullptr) + respawnTime);
                 if (dataMap)
                 {
-                    GameObjectInfo const* goinfo = ObjectMgr::GetGameObjectInfo(data->id);
                     if (!goinfo || goinfo->ExtraFlags & GAMEOBJECT_EXTRA_FLAG_DYNGUID)
                         dataMap->GetSpawnManager().RespawnGameObject(obj->guid, respawnTime);
                 }
