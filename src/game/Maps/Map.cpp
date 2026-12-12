@@ -18,6 +18,7 @@
 
 #include "Maps/Map.h"
 #include "Maps/MapManager.h"
+#include "Entities/Pet.h"
 #include "Entities/Player.h"
 #include "Grids/GridNotifiers.h"
 #include "Log/Log.h"
@@ -197,7 +198,7 @@ Map::Map(uint32 id, time_t expiry, uint32 InstanceId)
       m_PetGuids(HIGHGUID_PET, id, InstanceId, [this](ObjectGuid const& guid) { return GetPet(guid) != nullptr; }),
       m_transportsIterator(m_transports.begin()), m_spawnManager(*this),
 #ifdef ENABLE_PLAYERBOTS
-      m_activeZonesTimer(0), hasRealPlayers(false),
+      m_activeZonesTimer(0), hasRealPlayers(false), m_botRespawnSweepTimer(0), m_botCombatSweepTimer(0),
 #endif
       m_variableManager(this)
 {
@@ -894,6 +895,19 @@ void Map::Update(const uint32& t_diff)
     }
 
     bool shouldUpdateBots = urand(0, (uint32)(botUpdateChance * 100)) < 100;
+
+    float const activeRange = sPlayerbotAIConfig.activeZonePlayerRange;
+    float const activeRangeSq = activeRange > 0.0f ? (activeRange * activeRange) : 0.0f;
+    std::vector<std::pair<float, float>> realPlayerCoords;
+    if (hadRealPlayers && IsContinent() && activeRangeSq > 0.0f)
+    {
+        for (auto itr = m_mapRefManager.begin(); itr != m_mapRefManager.end(); ++itr)
+        {
+            Player* rp = itr->getSource();
+            if (rp && rp->IsInWorld() && (!rp->GetPlayerbotAI() || rp->GetPlayerbotAI()->IsRealPlayer()) && !rp->isAFK() && rp->isGMVisible())
+                realPlayerCoords.emplace_back(rp->GetPositionX(), rp->GetPositionY());
+        }
+    }
 #endif
 
     /// update players at tick
@@ -917,8 +931,36 @@ void Map::Update(const uint32& t_diff)
                 // If there are real players in the map, check if the bot is on a zone with players
                 if (hadRealPlayers)
                 {
-                    // Check if the bot is in an active zone (or instance)
-                    shouldUpdateBot = IsContinent() ? HasActiveZone(plr->GetZoneId()) : true;
+                    if (!IsContinent())
+                    {
+                        shouldUpdateBot = true;
+                    }
+                    else if (HasActiveZone(plr->GetZoneId()))
+                    {
+                        if (activeRangeSq > 0.0f && !realPlayerCoords.empty())
+                        {
+                            float const bx = plr->GetPositionX();
+                            float const by = plr->GetPositionY();
+                            for (auto const& [rx, ry] : realPlayerCoords)
+                            {
+                                float const dx = bx - rx;
+                                float const dy = by - ry;
+                                if ((dx * dx + dy * dy) <= activeRangeSq)
+                                {
+                                    shouldUpdateBot = true;
+                                    break;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            shouldUpdateBot = true;
+                        }
+                    }
+                    else
+                    {
+                        shouldUpdateBot = false;
+                    }
                 }
 
                 // Check for edge case reasons to force update the bot
@@ -988,7 +1030,16 @@ void Map::Update(const uint32& t_diff)
                 const uint32 y = cell.GridY();
                 if (!cell.NoCreate() || loaded(GridPair(x, y)))
                 {
-                    EnsureGridLoaded(player->GetCurrentCell());
+                    EnsureGridLoaded(cell);
+                }
+            }
+
+            if (sWorld.getConfig(CONFIG_UINT32_BOT_REMOTE_COMBAT_UPDATE_INTERVAL) > 0)
+            {
+                if (Pet* pet = player->GetPet())
+                {
+                    if (pet->IsInWorld() && pet->GetMap() == this)
+                        m_activeBotCombatUnits.insert(pet->GetObjectGuid());
                 }
             }
 
@@ -1141,7 +1192,17 @@ void Map::Update(const uint32& t_diff)
 
     UpdateRollingLoots();
 
+#ifdef ENABLE_PLAYERBOTS
+    if (!sPlayerbotAIConfig.disableBotOptimizations)
+        CollectPendingBotRespawns(t_diff, objToUpdate);
+#endif
+
     uint64 count = PerformObjectUpdate(t_diff, objToUpdate);
+
+#ifdef ENABLE_PLAYERBOTS
+    if (!sPlayerbotAIConfig.disableBotOptimizations)
+        UpdateRemoteBotCombatUnits(t_diff, objToUpdate);
+#endif
 
 #ifdef BUILD_METRICS
     meas.add_field("count", std::to_string(static_cast<int32>(count)));
@@ -1353,8 +1414,12 @@ void Map::PlayerRelocation(Player* player, float x, float y, float z, float orie
         DEBUG_FILTER_LOG(LOG_FILTER_PLAYER_MOVES, "Player %s relocation grid[%u,%u]cell[%u,%u]->grid[%u,%u]cell[%u,%u]", player->GetName(), old_cell.GridX(), old_cell.GridY(), old_cell.CellX(), old_cell.CellY(), new_cell.GridX(), new_cell.GridY(), new_cell.CellX(), new_cell.CellY());
 
         NGridType* oldGrid = getNGrid(old_cell.GridX(), old_cell.GridY());
-        RemoveFromGrid(player, oldGrid, old_cell);
-        if (!old_cell.DiffGrid(new_cell))
+        if (oldGrid)
+            RemoveFromGrid(player, oldGrid, old_cell);
+        else
+            player->GetGridRef().unlink();
+
+        if (!old_cell.DiffGrid(new_cell) && oldGrid)
             AddToGrid(player, oldGrid, new_cell);
         else
             EnsureGridLoadedAtEnter(new_cell, player);
@@ -1366,6 +1431,11 @@ void Map::PlayerRelocation(Player* player, float x, float y, float z, float orie
     player->OnRelocated();
 
     NGridType* newGrid = getNGrid(new_cell.GridX(), new_cell.GridY());
+    if (!newGrid)
+    {
+        EnsureGridLoadedAtEnter(new_cell, player);
+        newGrid = getNGrid(new_cell.GridX(), new_cell.GridY());
+    }
     if (!same_cell && newGrid->GetGridState() != GRID_STATE_ACTIVE)
     {
         ResetGridExpiry(*newGrid, 0.1f);
@@ -2647,6 +2717,10 @@ void Map::SendObjectUpdates()
     for (MapRefManager::iterator itr = m_mapRefManager.begin(); itr != m_mapRefManager.end(); ++itr)
     {
         Player* player = itr->getSource();
+#ifdef ENABLE_PLAYERBOTS
+        if (!player->isRealPlayer())
+            continue;
+#endif
         player->WriteViewChanges(player->GetClientUpdate());
         player->SendClientUpdate();
     }
@@ -2783,6 +2857,11 @@ void Map::AddCameraToWorld(WorldObject* obj)
     CellPair p = MaNGOS::ComputeCellPair(obj->GetPositionX(), obj->GetPositionY());
     Cell cell(p);
     NGridType* grid = getNGrid(cell.GridX(), cell.GridY());
+    if (!grid)
+    {
+        EnsureGridLoaded(cell);
+        grid = getNGrid(cell.GridX(), cell.GridY());
+    }
     obj->GetViewPoint().Event_AddedToWorld(&(*grid)(cell.CellX(), cell.CellY()), nullptr);
 }
 
@@ -3242,3 +3321,140 @@ void Map::RemoveFromSpawnCount(const ObjectGuid& guid)
 {
     m_spawnedCount[guid.GetEntry()].erase(guid);
 }
+
+#ifdef ENABLE_PLAYERBOTS
+void Map::CollectPendingBotRespawns(uint32 t_diff, WorldObjectUnSet& objToUpdate)
+{
+    m_botRespawnSweepTimer += t_diff;
+    if (m_botRespawnSweepTimer < 500)
+        return;
+
+    m_botRespawnSweepTimer = 0;
+
+    for (auto itr = m_pendingRespawnCreatures.begin(); itr != m_pendingRespawnCreatures.end();)
+    {
+        Creature* creature = GetCreature(*itr);
+        if (!creature || !creature->IsInWorld() || creature->IsAlive())
+        {
+            itr = m_pendingRespawnCreatures.erase(itr);
+            continue;
+        }
+
+        DeathState const ds = creature->GetDeathState();
+        if (creature->IsTemporarySummon() && (ds == CORPSE || ds == DEAD))
+        {
+            if (objToUpdate.insert(creature).second)
+                creature->SetNextUpdateTime(0);
+            ++itr;
+            continue;
+        }
+
+        if (ds == CORPSE)
+        {
+            if (creature->IsCorpseExpired() && objToUpdate.insert(creature).second)
+                creature->SetNextUpdateTime(0);
+            ++itr;
+        }
+        else if (ds == DEAD)
+        {
+            if (creature->IsUsingNewSpawningSystem())
+            {
+                itr = m_pendingRespawnCreatures.erase(itr);
+                continue;
+            }
+
+            if (creature->GetRespawnTime() <= m_curTime && objToUpdate.insert(creature).second)
+                creature->SetNextUpdateTime(0);
+            ++itr;
+        }
+        else
+        {
+            itr = m_pendingRespawnCreatures.erase(itr);
+        }
+    }
+
+    for (auto itr = m_pendingRespawnGameObjects.begin(); itr != m_pendingRespawnGameObjects.end();)
+    {
+        GameObject* go = GetGameObject(*itr);
+        if (!go || !go->IsInWorld() || !go->NeedsBotRespawnTracking())
+        {
+            itr = m_pendingRespawnGameObjects.erase(itr);
+            continue;
+        }
+
+        LootState const ls = go->GetLootState();
+        if (ls == GO_JUST_DEACTIVATED || ls == GO_ACTIVATED || ls == GO_NOT_READY)
+        {
+            if (objToUpdate.insert(go).second)
+                go->SetNextUpdateTime(0);
+        }
+        else if (go->GetRespawnTime() <= m_curTime)
+        {
+            if (objToUpdate.insert(go).second)
+                go->SetNextUpdateTime(0);
+        }
+
+        ++itr;
+    }
+}
+
+void Map::UpdateRemoteBotCombatUnits(uint32 t_diff, WorldObjectUnSet const& objToUpdate)
+{
+    uint32 const interval = sWorld.getConfig(CONFIG_UINT32_BOT_REMOTE_COMBAT_UPDATE_INTERVAL);
+    if (interval == 0)
+    {
+        m_botCombatSweepTimer = 0;
+        m_activeBotCombatUnits.clear();
+        return;
+    }
+
+    m_botCombatSweepTimer += t_diff;
+    if (m_botCombatSweepTimer < interval)
+        return;
+
+    uint32 const sweepDiff = m_botCombatSweepTimer;
+    m_botCombatSweepTimer = 0;
+
+    std::vector<ObjectGuid> toUpdate;
+    toUpdate.reserve(m_activeBotCombatUnits.size());
+
+    for (auto itr = m_activeBotCombatUnits.begin(); itr != m_activeBotCombatUnits.end();)
+    {
+        Creature* unit = GetAnyTypeCreature(*itr);
+        if (!unit || !unit->IsInWorld() || IsInRemoveList(unit))
+        {
+            itr = m_activeBotCombatUnits.erase(itr);
+            continue;
+        }
+
+        if (!unit->IsPet() && !unit->IsTotem())
+        {
+            bool const activeCombatOrHome = unit->IsAlive() &&
+                (unit->IsInCombat() || unit->GetCombatManager().IsInEvadeMode() ||
+                 unit->GetMotionMaster()->GetCurrentMovementGeneratorType() == HOME_MOTION_TYPE);
+            if (!activeCombatOrHome)
+            {
+                itr = m_activeBotCombatUnits.erase(itr);
+                continue;
+            }
+        }
+
+        if (objToUpdate.find(unit) == objToUpdate.end())
+            toUpdate.push_back(*itr);
+
+        ++itr;
+    }
+
+    for (ObjectGuid const& guid : toUpdate)
+    {
+        Creature* unit = GetAnyTypeCreature(guid);
+        if (!unit || !unit->IsInWorld() || IsInRemoveList(unit))
+            continue;
+
+        uint32 const totalDiff = sweepDiff + unit->GetAccumulatedUpdateDiff();
+        unit->ResetAccumulatedUpdateDiff();
+        unit->Update(totalDiff);
+        unit->UpdateNextUpdateTime();
+    }
+}
+#endif

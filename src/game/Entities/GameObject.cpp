@@ -127,6 +127,11 @@ void GameObject::AddToWorld()
 
     WorldObject::AddToWorld();
 
+#ifdef ENABLE_PLAYERBOTS
+    if (NeedsBotRespawnTracking())
+        GetMap()->AddPendingRespawnGameObject(GetObjectGuid());
+#endif
+
     // After Object::AddToWorld so that for initial state the GO is added to the world (and hence handled correctly)
     UpdateCollisionState();
 
@@ -162,6 +167,9 @@ void GameObject::RemoveFromWorld()
             GetMap()->RemoveDbGuidObject(this);
 
         ClearGameObjectGroup();
+#ifdef ENABLE_PLAYERBOTS
+        GetMap()->RemovePendingRespawnGameObject(GetObjectGuid());
+#endif
     }
 
     WorldObject::RemoveFromWorld();
@@ -1189,6 +1197,10 @@ void GameObject::Respawn()
     {
         m_respawnTime = time(nullptr);
         GetMap()->GetPersistentState()->SaveGORespawnTime(GetDbGuid(), 0);
+#ifdef ENABLE_PLAYERBOTS
+        if (IsInWorld() && NeedsBotRespawnTracking())
+            GetMap()->AddPendingRespawnGameObject(GetObjectGuid());
+#endif
     }
 }
 
@@ -2118,6 +2130,11 @@ void GameObject::SetLootState(LootState state, Unit* user/*= nullptr*/)
     m_lootState = state;
     UpdateCollisionState();
 
+#ifdef ENABLE_PLAYERBOTS
+    if (IsInWorld() && NeedsBotRespawnTracking())
+        GetMap()->AddPendingRespawnGameObject(GetObjectGuid());
+#endif
+
     // Call for GameObjectAI script
     if (m_AI)
         m_AI->OnLootStateChange(user);
@@ -2817,3 +2834,25 @@ bool ForcedDespawnDelayGameObjectEvent::Execute(uint64 /*e_time*/, uint32 /*p_ti
     m_owner.ForcedDespawn();
     return true;
 }
+
+#ifdef ENABLE_PLAYERBOTS
+bool GameObject::NeedsBotRespawnTracking() const
+{
+    switch (m_lootState)
+    {
+        case GO_JUST_DEACTIVATED:
+            return true;
+        case GO_ACTIVATED:
+        {
+            GameobjectTypes const type = GetGoType();
+            return type == GAMEOBJECT_TYPE_CHEST || type == GAMEOBJECT_TYPE_GOOBER || type == GAMEOBJECT_TYPE_FISHINGNODE;
+        }
+        case GO_NOT_READY:
+            return GetGoType() == GAMEOBJECT_TYPE_CHEST && m_goInfo && m_goInfo->chest.chestRestockTime != 0;
+        case GO_READY:
+            return m_respawnTime > 0 && !IsUsingNewSpawningSystem();
+        default:
+            return false;
+    }
+}
+#endif

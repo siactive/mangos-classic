@@ -2516,7 +2516,11 @@ void WorldObject::BuildUpdateData()
 
     ChangedValuesWriter values(*this);
 
-    if (IsPlayer())
+    if (IsPlayer()
+#ifdef ENABLE_PLAYERBOTS
+        && static_cast<Player*>(this)->isRealPlayer()
+#endif
+        )
         values.WriteFor(static_cast<Player*>(this));
 
     for (ObjectGuid const& guid : m_clientGUIDsIAmAt)
@@ -2538,7 +2542,11 @@ void WorldObject::SendForcedObjectUpdate()
     BuildUpdateData();
     RemoveFromClientUpdateList();
 
-    if (IsPlayer())
+    if (IsPlayer()
+#ifdef ENABLE_PLAYERBOTS
+        && static_cast<Player*>(this)->isRealPlayer()
+#endif
+        )
         static_cast<Player*>(this)->SendClientUpdate();
 
     for (ObjectGuid const& guid : m_clientGUIDsIAmAt)
@@ -2550,6 +2558,11 @@ void WorldObject::UpdateVisibility()
 {
     if (ItsNewObject())
         GetMap()->AddCameraToWorld(this);
+
+#ifdef ENABLE_PLAYERBOTS
+    if (!GetMap()->HasRealPlayers() && m_clientGUIDsIAmAt.empty())
+        return;
+#endif
 
     // what the players looking through this object see
     GetViewPoint().Call_UpdateVisibilityForOwner();

@@ -49,8 +49,15 @@
 #include "Entities/CreatureLinkingMgr.h"
 #include "Maps/SpawnManager.h"
 
+#include <cmath>
+
 // apply implementation of the singletons
 #include "Policies/Singleton.h"
+
+#ifdef ENABLE_PLAYERBOTS
+#include "playerbot/playerbot.h"
+#include "playerbot/RandomPlayerbotMgr.h"
+#endif
 
 TrainerSpell const* TrainerSpellData::Find(uint32 spell_id) const
 {
@@ -202,6 +209,13 @@ void Creature::AddToWorld()
 
     Unit::AddToWorld();
 
+#ifdef ENABLE_PLAYERBOTS
+    if (!IsAlive() && !IsPet())
+        GetMap()->AddPendingRespawnCreature(GetObjectGuid());
+    if (IsTotem() && IsControlledByPlayer() && sWorld.getConfig(CONFIG_UINT32_BOT_REMOTE_COMBAT_UPDATE_INTERVAL) > 0)
+        GetMap()->AddActiveBotCombatUnit(GetObjectGuid());
+#endif
+
     // Make active if required
     if (sWorld.isForceLoadMap(GetMapId()) || (GetCreatureInfo()->ExtraFlags & CREATURE_EXTRA_FLAG_ACTIVE))
         SetActiveObjectState(true);
@@ -219,6 +233,10 @@ void Creature::RemoveFromWorld()
             GetMap()->GetObjectsStore().erase<Creature>(GetObjectGuid(), (Creature*)nullptr);
         if (GetDbGuid())
             GetMap()->RemoveDbGuidObject(this);
+#ifdef ENABLE_PLAYERBOTS
+        GetMap()->RemovePendingRespawnCreature(GetObjectGuid());
+        GetMap()->RemoveActiveBotCombatUnit(GetObjectGuid());
+#endif
 
         switch (GetSubtype())
         {
@@ -1918,6 +1936,10 @@ void Creature::SetDeathState(DeathState s)
 {
     if (s == JUST_DIED)
     {
+        m_corpseAccelerationDecayDelay = MINIMUM_LOOTING_TIME;
+        uint32 corpseDelay = m_corpseDelay;
+        bool const wasRespawnOverriden = m_respawnOverriden;
+
         if (!m_respawnOverriden)
         {
             if (GetCreatureGroup() && GetCreatureGroup()->IsRespawnOverriden())
@@ -1928,10 +1950,28 @@ void Creature::SetDeathState(DeathState s)
         else if (m_respawnOverrideOnce)
             m_respawnOverriden = false;
 
+        if (!wasRespawnOverriden && GetUInt32Value(UNIT_NPC_FLAGS) == 0 && IsEligibleForDynamicRespawn())
+        {
+            uint32 const baseDelay = m_respawnDelay;
+            m_respawnDelay = ComputeDynamicRespawnDelay(GetMap(), m_respawnPos, baseDelay);
+
+            if (m_respawnDelay < baseDelay)
+            {
+                uint32 const lootedDelaySec = sWorld.getConfig(CONFIG_UINT32_DYNAMIC_RESPAWN_LOOTED_CORPSE_DELAY);
+                uint32 const effectiveLootedSec = std::min(lootedDelaySec, std::max(2u, m_respawnDelay / 2));
+                m_corpseAccelerationDecayDelay = effectiveLootedSec * IN_MILLISECONDS;
+
+                uint32 const unlootedMinSec = sWorld.getConfig(CONFIG_UINT32_DYNAMIC_RESPAWN_UNLOOTED_CORPSE_MIN);
+                uint32 const cappedUnlootedSec = std::max(unlootedMinSec, m_respawnDelay);
+                if (corpseDelay > cappedUnlootedSec)
+                    corpseDelay = cappedUnlootedSec;
+            }
+        }
+
         if (m_settings.HasFlag(CreatureStaticFlags3::FOREVER_CORPSE_DURATION))
             m_corpseExpirationTime = GetMap()->GetCurrentClockTime() + std::chrono::hours(24*7);
         else
-            m_corpseExpirationTime = GetMap()->GetCurrentClockTime() + std::chrono::seconds(m_corpseDelay); // the max/default time for corpse decay (before creature is looted/AllLootRemovedFromCorpse() is called)
+            m_corpseExpirationTime = GetMap()->GetCurrentClockTime() + std::chrono::seconds(corpseDelay); // the max/default time for corpse decay (before creature is looted/AllLootRemovedFromCorpse() is called)
         m_respawnTime = time(nullptr) + m_respawnDelay; // respawn delay (spawntimesecs)
 
         // always save boss respawn time at death to prevent crash cheating
@@ -1960,6 +2000,10 @@ void Creature::SetDeathState(DeathState s)
                 StartCooldown(owner);
 
         Unit::SetDeathState(CORPSE);
+#ifdef ENABLE_PLAYERBOTS
+        if (IsInWorld() && !IsPet())
+            GetMap()->AddPendingRespawnCreature(GetObjectGuid());
+#endif
     }
 
     if (s == JUST_ALIVED)
@@ -1973,6 +2017,10 @@ void Creature::SetDeathState(DeathState s)
             SetMoveRootFlags(false);
 
         Unit::SetDeathState(ALIVE);
+#ifdef ENABLE_PLAYERBOTS
+        if (IsInWorld())
+            GetMap()->RemovePendingRespawnCreature(GetObjectGuid());
+#endif
 
         // Cleared before ResetEntry, which sets the faction and unit flags of the spawn
         if (GetTemporaryFactionFlags() & TEMPFACTION_RESTORE_RESPAWN)
@@ -2023,6 +2071,10 @@ void Creature::Respawn()
         if (HasStaticDBSpawnData())
             GetMap()->GetPersistentState()->SaveCreatureRespawnTime(GetDbGuid(), 0);
         m_respawnTime = time(nullptr);                         // respawn at next tick
+#ifdef ENABLE_PLAYERBOTS
+        if (IsInWorld() && !IsPet())
+            GetMap()->AddPendingRespawnCreature(GetObjectGuid());
+#endif
     }
 }
 
@@ -2424,6 +2476,10 @@ float Creature::GetNativeScale() const
 void Creature::SendZoneUnderAttackMessage(Player* attacker) const
 {
     sWorld.SendZoneUnderAttackMessage(GetZoneId(), attacker->GetTeam() == ALLIANCE ? HORDE : ALLIANCE);
+
+#ifdef ENABLE_PLAYERBOTS
+    sRandomPlayerbotMgr.OnZoneUnderAttack(this, attacker);
+#endif
 }
 
 void Creature::SetInCombatWithZone(bool checkAttackability)
@@ -3263,4 +3319,77 @@ void Creature::StartCooldown(Unit* owner)
         if (spellInfo && spellInfo->HasAttribute(SPELL_ATTR_COOLDOWN_ON_EVENT))
             owner->AddCooldown(*spellInfo);
     }
+}
+
+bool Creature::IsEligibleForDynamicRespawn() const
+{
+    Map const* map = GetMap();
+    if (!map || !map->IsContinent())
+        return false;
+
+    if (!HasStaticDBSpawnData() || IsPet() || IsTotem() || IsTemporarySummon() || IsCritter())
+        return false;
+
+    if (m_settings.HasFlag(CreatureStaticFlags3::FOREVER_CORPSE_DURATION))
+        return false;
+
+    CreatureInfo const* cinfo = GetCreatureInfo();
+    if (!cinfo)
+        return false;
+
+    if (cinfo->Rank != CREATURE_ELITE_NORMAL && cinfo->Rank != CREATURE_ELITE_ELITE)
+        return false;
+
+    if (IsGuard() || IsCivilian() || IsRacialLeader() || cinfo->NpcFlags != 0)
+        return false;
+
+    if (CreatureData const* data = sObjectMgr.GetCreatureData(GetDbGuid()))
+    {
+        if (data->spawnTemplate && data->spawnTemplate->npcFlags > 0)
+            return false;
+    }
+
+    return true;
+}
+
+uint32 Creature::ComputeDynamicRespawnDelay(Map const* map, Position const& pos, uint32 baseDelay)
+{
+    if (!map || !map->IsContinent() || baseDelay == 0)
+        return baseDelay;
+
+    bool const dynEnabled = sWorld.getConfig(CONFIG_BOOL_DYNAMIC_RESPAWN_ENABLED);
+    float const baseRate = sWorld.getConfig(CONFIG_FLOAT_RATE_CREATURE_RESPAWN);
+    if (!dynEnabled && baseRate == 1.0f)
+        return baseDelay;
+
+    float effectiveDelay = static_cast<float>(baseDelay) * baseRate;
+
+    if (dynEnabled)
+    {
+        float const range = sWorld.getConfig(CONFIG_FLOAT_DYNAMIC_RESPAWN_RANGE);
+        float const rangeSq = range * range;
+        uint32 nearbyPlayers = 0;
+
+        for (auto const& itr : map->GetPlayers())
+        {
+            Player const* player = itr.getSource();
+            if (!player || !player->IsInWorld() || !player->IsAlive() || player->IsGameMaster() || player->IsTaxiFlying())
+                continue;
+
+            float const dx = player->GetPositionX() - pos.x;
+            float const dy = player->GetPositionY() - pos.y;
+            if ((dx * dx + dy * dy) <= rangeSq)
+                ++nearbyPlayers;
+        }
+
+        uint32 const threshold = sWorld.getConfig(CONFIG_UINT32_DYNAMIC_RESPAWN_THRESHOLD);
+        float const scalePerPlayer = sWorld.getConfig(CONFIG_FLOAT_DYNAMIC_RESPAWN_SCALE);
+        if (nearbyPlayers > threshold && scalePerPlayer > 0.0f)
+            effectiveDelay /= (1.0f + static_cast<float>(nearbyPlayers - threshold) * scalePerPlayer);
+    }
+
+    uint32 const minTime = sWorld.getConfig(CONFIG_UINT32_DYNAMIC_RESPAWN_MIN_TIME);
+    uint32 const floorTime = std::min(baseDelay, minTime);
+    uint32 const result = effectiveDelay <= 0.0f ? 0u : static_cast<uint32>(std::lround(effectiveDelay));
+    return std::max(result, floorTime);
 }

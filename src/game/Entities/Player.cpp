@@ -3830,6 +3830,9 @@ void Player::_SaveSpellCooldowns()
 
 uint32 Player::resetTalentsCost() const
 {
+    if (sWorld.getConfig(CONFIG_BOOL_NO_RESET_TALENTS_COST))
+        return 0;
+
     // The first time reset costs 1 gold
     if (m_resetTalentsCost < 1 * GOLD)
         return 1 * GOLD;
@@ -20392,6 +20395,9 @@ AreaLockStatus Player::GetAreaTriggerLockStatus(AreaTrigger const* at, uint32& m
     // Gamemaster can always enter
     if (IsGameMaster())
         return AREA_LOCKSTATUS_OK;
+
+    if (!World::IsMapUnlockedByContentPhase(at->target_mapId))
+        return AREA_LOCKSTATUS_RAID_LOCKED;
 
     // Level Requirements
     if (GetLevel() < at->requiredLevel && !sWorld.getConfig(CONFIG_BOOL_INSTANCE_IGNORE_LEVEL))

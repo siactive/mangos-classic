@@ -84,6 +84,10 @@ void Pet::RemoveFromWorld()
         if (!m_removed && !IsPlayerControlled())
             Unsummon(PET_SAVE_NOT_IN_SLOT, nullptr, false);
 
+#ifdef ENABLE_PLAYERBOTS
+        GetMap()->RemoveActiveBotCombatUnit(GetObjectGuid());
+#endif
+
         GetMap()->GetObjectsStore().erase<Pet>(GetObjectGuid(), (Pet*)nullptr);
     }
 
@@ -2037,6 +2041,9 @@ void Pet::CheckLearning(uint32 spellid)
 
 uint32 Pet::resetTalentsCost() const
 {
+    if (sWorld.getConfig(CONFIG_BOOL_NO_RESET_TALENTS_COST))
+        return 0;
+
     uint32 days = uint32(sWorld.GetGameTime() - m_resetTalentsTime) / DAY;
 
     // The first time reset costs 10 silver; after 1 day cost is reset to 10 silver

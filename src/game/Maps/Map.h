@@ -398,6 +398,12 @@ class Map : public GridRefManager<NGridType>
         bool HasRealPlayers() { return hasRealPlayers; }
         bool HasActiveZones() { return !m_activeZones.empty(); }
         bool HasActiveZone(uint32 zoneId) { return find(m_activeZones.begin(), m_activeZones.end(), zoneId) != m_activeZones.end(); }
+        void AddPendingRespawnCreature(ObjectGuid const& guid) { m_pendingRespawnCreatures.insert(guid); }
+        void RemovePendingRespawnCreature(ObjectGuid const& guid) { m_pendingRespawnCreatures.erase(guid); }
+        void AddPendingRespawnGameObject(ObjectGuid const& guid) { m_pendingRespawnGameObjects.insert(guid); }
+        void RemovePendingRespawnGameObject(ObjectGuid const& guid) { m_pendingRespawnGameObjects.erase(guid); }
+        void AddActiveBotCombatUnit(ObjectGuid const& guid) { m_activeBotCombatUnits.insert(guid); }
+        void RemoveActiveBotCombatUnit(ObjectGuid const& guid) { m_activeBotCombatUnits.erase(guid); }
 #endif
 
         bool IsUpdateObjectTick() const;
@@ -551,9 +557,16 @@ class Map : public GridRefManager<NGridType>
         WorldStateVariableManager m_variableManager;
 
 #ifdef ENABLE_PLAYERBOTS
+        void CollectPendingBotRespawns(uint32 t_diff, WorldObjectUnSet& objToUpdate);
+        void UpdateRemoteBotCombatUnits(uint32 t_diff, WorldObjectUnSet const& objToUpdate);
         std::vector<uint32> m_activeZones;
         uint32 m_activeZonesTimer;
         bool hasRealPlayers;
+        GuidSet m_pendingRespawnCreatures;
+        GuidSet m_pendingRespawnGameObjects;
+        uint32 m_botRespawnSweepTimer;
+        GuidSet m_activeBotCombatUnits;
+        uint32 m_botCombatSweepTimer;
 #endif
 };
 

@@ -78,7 +78,16 @@ void SpawnGroup::RemoveObject(WorldObject* wo)
     if (!m_map.IsDungeon() && m_objects.empty())
     {
         if (m_entry.RespawnOverrideMin)
-            m_cooldown = m_map.GetCurrentClockTime() + std::chrono::seconds(urand(*m_entry.RespawnOverrideMin, m_entry.RespawnOverrideMax ? *m_entry.RespawnOverrideMax : *m_entry.RespawnOverrideMin));
+        {
+            uint32 cooldownDelay = urand(*m_entry.RespawnOverrideMin, m_entry.RespawnOverrideMax ? *m_entry.RespawnOverrideMax : *m_entry.RespawnOverrideMin);
+            if (wo->GetTypeId() == TYPEID_UNIT)
+            {
+                Creature const* creature = static_cast<Creature const*>(wo);
+                if (creature->IsEligibleForDynamicRespawn())
+                    cooldownDelay = Creature::ComputeDynamicRespawnDelay(&m_map, creature->GetRespawnPosition(), cooldownDelay);
+            }
+            m_cooldown = m_map.GetCurrentClockTime() + std::chrono::seconds(cooldownDelay);
+        }
         else if (m_chosenSquad != -1) // avoid instant respawn artifacts - schedule respawn so full group is around after full wipe
             m_cooldown = m_map.GetCurrentClockTime() + std::chrono::seconds(wo->GetRespawnDelay());
 

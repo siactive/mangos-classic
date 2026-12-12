@@ -19,6 +19,9 @@
 #include "Grids/GridNotifiers.h"
 #include "Server/WorldPacket.h"
 #include "Server/WorldSession.h"
+#ifdef ENABLE_PLAYERBOTS
+#include "Server/Opcodes.h"
+#endif
 #include "Entities/UpdateData.h"
 #include "Maps/MapPersistentStateMgr.h"
 #include "Maps/Map.h"
@@ -84,11 +87,37 @@ void VisibleNotifier::Notify()
     }
 }
 
+#ifdef ENABLE_PLAYERBOTS
+static inline bool ShouldDeliverBroadcastToBot(uint16 opcode)
+{
+    switch (opcode)
+    {
+    case SMSG_MESSAGECHAT:
+    case SMSG_EMOTE:
+    case SMSG_TEXT_EMOTE:
+    case SMSG_SPELL_FAILURE:
+    case SMSG_SPELL_DELAYED:
+    case SMSG_FORCE_RUN_SPEED_CHANGE:
+    case SMSG_MOVE_KNOCK_BACK:
+        return true;
+    default:
+        return false;
+    }
+}
+#endif
+
 void MessageDeliverer::Visit(CameraMapType& m)
 {
+#ifdef ENABLE_PLAYERBOTS
+    bool const deliverToBots = ShouldDeliverBroadcastToBot(i_message.GetOpcode());
+#endif
     for (auto& iter : m)
     {
         Player* owner = iter.getSource()->GetOwner();
+#ifdef ENABLE_PLAYERBOTS
+        if (!deliverToBots && !owner->isRealPlayer())
+            continue;
+#endif
 
         if (i_toSelf || owner != &i_player)
         {
@@ -100,9 +129,16 @@ void MessageDeliverer::Visit(CameraMapType& m)
 
 void MessageDelivererExcept::Visit(CameraMapType& m)
 {
+#ifdef ENABLE_PLAYERBOTS
+    bool const deliverToBots = ShouldDeliverBroadcastToBot(i_message.GetOpcode());
+#endif
     for (auto& iter : m)
     {
         Player* owner = iter.getSource()->GetOwner();
+#ifdef ENABLE_PLAYERBOTS
+        if (!deliverToBots && !owner->isRealPlayer())
+            continue;
+#endif
 
         if (owner == i_skipped_receiver)
             continue;
@@ -114,18 +150,33 @@ void MessageDelivererExcept::Visit(CameraMapType& m)
 
 void ObjectMessageDeliverer::Visit(CameraMapType& m)
 {
+#ifdef ENABLE_PLAYERBOTS
+    bool const deliverToBots = ShouldDeliverBroadcastToBot(i_message.GetOpcode());
+#endif
     for (auto& iter : m)
     {
-        if (WorldSession* session = iter.getSource()->GetOwner()->GetSession())
+        Player* owner = iter.getSource()->GetOwner();
+#ifdef ENABLE_PLAYERBOTS
+        if (!deliverToBots && !owner->isRealPlayer())
+            continue;
+#endif
+        if (WorldSession* session = owner->GetSession())
             session->SendPacket(i_message);
     }
 }
 
 void MessageDistDeliverer::Visit(CameraMapType& m)
 {
+#ifdef ENABLE_PLAYERBOTS
+    bool const deliverToBots = ShouldDeliverBroadcastToBot(i_message.GetOpcode());
+#endif
     for (auto& iter : m)
     {
         Player* owner = iter.getSource()->GetOwner();
+#ifdef ENABLE_PLAYERBOTS
+        if (!deliverToBots && !owner->isRealPlayer())
+            continue;
+#endif
 
         if ((i_toSelf || owner != &i_player) &&
                 (!i_ownTeamOnly || owner->GetTeam() == i_player.GetTeam()) &&
@@ -139,11 +190,19 @@ void MessageDistDeliverer::Visit(CameraMapType& m)
 
 void ObjectMessageDistDeliverer::Visit(CameraMapType& m)
 {
+#ifdef ENABLE_PLAYERBOTS
+    bool const deliverToBots = ShouldDeliverBroadcastToBot(i_message.GetOpcode());
+#endif
     for (auto& iter : m)
     {
+        Player* owner = iter.getSource()->GetOwner();
+#ifdef ENABLE_PLAYERBOTS
+        if (!deliverToBots && !owner->isRealPlayer())
+            continue;
+#endif
         if (!i_dist || iter.getSource()->GetBody()->IsWithinDist(&i_object, i_dist))
         {
-            if (WorldSession* session = iter.getSource()->GetOwner()->GetSession())
+            if (WorldSession* session = owner->GetSession())
                 session->SendPacket(i_message);
         }
     }

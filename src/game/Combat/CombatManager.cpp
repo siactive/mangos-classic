@@ -171,6 +171,13 @@ void CombatManager::SetEvadeState(EvadeState state)
         m_owner->AI()->SetAIOrder(ORDER_EVADE);
     m_evadeState = state;
 
+#ifdef ENABLE_PLAYERBOTS
+    if (state != EVADE_NONE && m_owner->IsCreature() && m_owner->IsInWorld() &&
+        !static_cast<Creature*>(m_owner)->IsPet() &&
+        sWorld.getConfig(CONFIG_UINT32_BOT_REMOTE_COMBAT_UPDATE_INTERVAL) > 0)
+        m_owner->GetMap()->AddActiveBotCombatUnit(m_owner->GetObjectGuid());
+#endif
+
     // Do not propagate during charm
     if (!m_owner->HasCharmer())
         m_owner->CallForAllControlledUnits(SetEvadeHelper(state), CONTROLLED_PET | CONTROLLED_TOTEMS | CONTROLLED_GUARDIANS | CONTROLLED_CHARM);

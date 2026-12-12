@@ -186,7 +186,10 @@ int Master::Run()
     MaNGOS::Thread* cliThread = nullptr;
 
 #ifdef _WIN32
-    if (sConfig.GetBoolDefault("Console.Enable", true) && (m_ServiceStatus == -1)/* need disable console in service mode*/)
+    DWORD consoleMode = 0;
+    HANDLE hStdIn = GetStdHandle(STD_INPUT_HANDLE);
+    bool hasInteractiveConsole = (hStdIn != nullptr && hStdIn != INVALID_HANDLE_VALUE && GetConsoleMode(hStdIn, &consoleMode) != 0);
+    if (sConfig.GetBoolDefault("Console.Enable", true) && (m_ServiceStatus == -1)/* need disable console in service mode*/ && hasInteractiveConsole)
 #else
     if (sConfig.GetBoolDefault("Console.Enable", true))
 #endif
@@ -347,17 +350,22 @@ int Master::Run()
         ir[1] = ir[0];
         ir[1].Event.KeyEvent.bKeyDown = FALSE;
 
-        DWORD dwNumWrtn = -1;
-        WriteConsoleInput(hStdIn, ir, 2, &dwNumWrtn);
-
-        cliThread->wait();
+        DWORD dwNumWrtn = 0;
+        if (hStdIn != nullptr && hStdIn != INVALID_HANDLE_VALUE && WriteConsoleInput(hStdIn, ir, 2, &dwNumWrtn) && dwNumWrtn > 0)
+        {
+            cliThread->wait();
+            delete cliThread;
+        }
+        else
+        {
+            sLog.outError("Unable to unblock console CLI input on shutdown; skipping CLI thread join.");
+        }
 #else
 
         cliThread->destroy();
+        delete cliThread;
 
 #endif
-
-        delete cliThread;
     }
 
     // mark this can be killable

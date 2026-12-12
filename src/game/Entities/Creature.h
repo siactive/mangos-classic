@@ -633,6 +633,7 @@ class Creature : public Unit
         void SetCorpseDelay(uint32 delay) { m_corpseDelay = delay; }
         void ReduceCorpseDecayTimer();
         TimePoint GetCorpseDecayTimer() const { return m_corpseExpirationTime; }
+        bool IsCorpseExpired() const;
         bool CanRestockPickpocketLoot() const;
         void StartPickpocketRestockTimer();
         bool IsRacialLeader() const { return GetCreatureInfo()->RacialLeader; }
@@ -807,6 +808,8 @@ class Creature : public Unit
         uint32 GetRespawnDelay() const override { return m_respawnDelay; }
         void SetRespawnDelay(uint32 delay, bool once = false) { m_respawnDelay = delay; m_respawnOverriden = true; m_respawnOverrideOnce = once; } // in seconds
         void SetRespawnDelay(std::chrono::seconds delay, bool once = false) { SetRespawnDelay(delay.count(), once); }
+        bool IsEligibleForDynamicRespawn() const;
+        static uint32 ComputeDynamicRespawnDelay(Map const* map, Position const& pos, uint32 baseDelay);
 
         float GetRespawnRadius() const { return m_respawnradius; }
         void SetRespawnRadius(float dist) { m_respawnradius = dist; }
@@ -954,8 +957,6 @@ class Creature : public Unit
         uint32 GetCreatureConditionalSpawnEntry(uint32 guidlow, Map* map) const;
 
         void UnsummonCleanup(); // cleans up data before unsummon of various creatures
-
-        bool IsCorpseExpired() const;
 
         // vendor items
         VendorItemCounts m_vendorItemCounts;

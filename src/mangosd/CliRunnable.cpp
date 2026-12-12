@@ -121,6 +121,8 @@ void CliRunnable::run()
         }
 #endif
         char* command_str = fgets(commandbuf, sizeof(commandbuf), stdin);
+        if (World::IsStopped())
+            break;
         if (command_str != nullptr)
         {
             for (int x = 0; command_str[x]; ++x)

@@ -8011,6 +8011,12 @@ void Unit::SetInCombatState(bool PvP, Unit* enemy)
     {
         Creature* creature = static_cast<Creature*>(this);
 
+#ifdef ENABLE_PLAYERBOTS
+        if (enemy && enemy->IsControlledByPlayer() && IsInWorld() && !creature->IsPet() &&
+            sWorld.getConfig(CONFIG_UINT32_BOT_REMOTE_COMBAT_UPDATE_INTERVAL) > 0)
+            GetMap()->AddActiveBotCombatUnit(GetObjectGuid());
+#endif
+
         m_damageByOthers = 0;
 
         // clear stand state if set in addon - else script has to do it on its own

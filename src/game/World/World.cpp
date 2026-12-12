@@ -172,6 +172,7 @@ World::~World()
 void World::CleanupsBeforeStop()
 {
 #ifdef ENABLE_PLAYERBOTS
+    auctionbot.WaitForWorker();
     sRandomPlayerbotMgr.LogoutAllBots();
 #endif
     KickAll(true);                                   // save and kick all players
@@ -580,6 +581,17 @@ void World::LoadConfigSettings(bool reload)
     setConfig(CONFIG_UINT32_INSTANCE_RESET_TIME_HOUR, "Instance.ResetTimeHour", 4);
     setConfig(CONFIG_UINT32_INSTANCE_UNLOAD_DELAY,    "Instance.UnloadDelay", 30 * MINUTE * IN_MILLISECONDS);
     setConfig(CONFIG_BOOL_DISABLE_INSTANCE_RELOCATE, "Instance.DisableRelocate", false);
+    setConfigMinMax(CONFIG_UINT32_CONTENT_PHASE, "ContentPhase", 4, 1, 4);
+    setConfig(CONFIG_BOOL_NO_RESET_TALENTS_COST, "NoResetTalentsCost", false);
+    setConfig(CONFIG_BOOL_DYNAMIC_RESPAWN_ENABLED, "DynamicRespawn.Enabled", false);
+    setConfigMinMax(CONFIG_FLOAT_RATE_CREATURE_RESPAWN, "Rate.Creature.Respawn", 1.0f, 0.05f, 10.0f);
+    setConfigMinMax(CONFIG_FLOAT_DYNAMIC_RESPAWN_RANGE, "DynamicRespawn.Range", 150.0f, 20.0f, 1000.0f);
+    setConfigMinMax(CONFIG_UINT32_DYNAMIC_RESPAWN_THRESHOLD, "DynamicRespawn.Threshold", 1, 0, 100);
+    setConfigMinMax(CONFIG_FLOAT_DYNAMIC_RESPAWN_SCALE, "DynamicRespawn.ScalePerPlayer", 0.5f, 0.0f, 10.0f);
+    setConfigMinMax(CONFIG_UINT32_DYNAMIC_RESPAWN_MIN_TIME, "DynamicRespawn.MinTime", 15, 5, 3600);
+    setConfigMinMax(CONFIG_UINT32_DYNAMIC_RESPAWN_LOOTED_CORPSE_DELAY, "DynamicRespawn.LootedCorpseDelay", 8, 1, 300);
+    setConfigMinMax(CONFIG_UINT32_DYNAMIC_RESPAWN_UNLOOTED_CORPSE_MIN, "DynamicRespawn.UnlootedCorpseMin", 35, 5, 600);
+    setConfigMinMax(CONFIG_UINT32_BOT_REMOTE_COMBAT_UPDATE_INTERVAL, "BotRemoteCombatUpdateInterval", 0, 0, 2000);
 
     setConfigMinMax(CONFIG_UINT32_MAX_PRIMARY_TRADE_SKILL, "MaxPrimaryTradeSkill", 2, 0, 10);
 
@@ -2748,4 +2760,27 @@ void World::StartBGQueueThread()
     {
         m_bgQueue.Update();
     });
+}
+
+bool World::IsMapUnlockedByContentPhase(uint32 mapId)
+{
+    uint32 requiredPhase = 1;
+    switch (mapId)
+    {
+        case 309: // Zul'Gurub
+        case 469: // Blackwing Lair
+            requiredPhase = 2;
+            break;
+        case 509: // Ruins of Ahn'Qiraj
+        case 531: // Temple of Ahn'Qiraj
+            requiredPhase = 3;
+            break;
+        case 533: // Naxxramas
+            requiredPhase = 4;
+            break;
+        default:
+            return true;
+    }
+
+    return sWorld.getConfig(CONFIG_UINT32_CONTENT_PHASE) >= requiredPhase;
 }

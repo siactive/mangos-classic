@@ -815,6 +815,9 @@ class GameObject : public WorldObject
 
         LootState GetLootState() const { return m_lootState; }
         void SetLootState(LootState state, Unit* user = nullptr);
+#ifdef ENABLE_PLAYERBOTS
+        bool NeedsBotRespawnTracking() const;
+#endif
 
         void AddToSkillupList(Player* player);
         bool IsInSkillupList(Player* player) const;

@@ -140,6 +140,11 @@ void Camera::UpdateVisibilityOf(WorldObject* target) const
 
 void Camera::UpdateVisibilityForOwner()
 {
+#ifdef ENABLE_PLAYERBOTS
+    if (!m_owner.isRealPlayer())
+        return;
+#endif
+
     MaNGOS::VisibleNotifier notifier(*this);
     Cell::VisitAllObjects(m_source, notifier, MAX_VISIBILITY_DISTANCE, false);
     notifier.Notify();
@@ -147,6 +152,11 @@ void Camera::UpdateVisibilityForOwner()
 
 void Camera::UpdateVisibilityForOwner(UpdateData& data)
 {
+#ifdef ENABLE_PLAYERBOTS
+    if (!m_owner.isRealPlayer())
+        return;
+#endif
+
     UpdateVisibilityForOwner();
     m_owner.WriteViewChanges(data);
 }
