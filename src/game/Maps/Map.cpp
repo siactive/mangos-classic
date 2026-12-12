@@ -989,13 +989,16 @@ void Map::Update(const uint32& t_diff)
             plr->Update(t_diff);
 
 #ifdef ENABLE_PLAYERBOTS
-            if (sPlayerbotAIConfig.disableBotOptimizations)
+            if (plr->IsInWorld())
             {
-                plr->UpdateAI(t_diff, false);
-            }
-            else
-            {
-                plr->UpdateAI(t_diff, !shouldUpdateBot);
+                if (sPlayerbotAIConfig.disableBotOptimizations)
+                {
+                    plr->UpdateAI(t_diff, false);
+                }
+                else
+                {
+                    plr->UpdateAI(t_diff, !shouldUpdateBot);
+                }
             }
 #endif
         }
