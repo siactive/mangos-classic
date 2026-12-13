@@ -1690,6 +1690,10 @@ class Player : public Unit
         void LeftChannel(Channel* c);
         void CleanupChannels();
         void UpdateLocalChannels(uint32 newZone);
+        void UpdateLocalChannelsInternal(uint32 newZone);
+        void SnapshotTaxiLocalChannels();
+        void RestoreTaxiLocalChannels();
+        void RecordTaxiLeftLocalChannel(uint32 channelId);
         void LeaveLFGChannel();
 
         // LFG
@@ -2435,6 +2439,7 @@ class Player : public Unit
 
         typedef std::list<Channel*> JoinedChannelsList;
         JoinedChannelsList m_channels;
+        uint32 m_taxiLocalChannelMask;
 
         uint32 m_cinematic;
 

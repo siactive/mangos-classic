@@ -91,7 +91,18 @@ void WorldSession::HandleLeaveChannelOpcode(WorldPacket& recvPacket)
     if (ChannelMgr* cMgr = channelMgr(_player->GetTeam()))
     {
         if (Channel* chn = cMgr->GetChannel(channelname, _player))
+        {
+            if (_player->IsTaxiFlying()
+#ifdef ENABLE_PLAYERBOTS
+                && _player->isRealPlayer()
+#endif
+                )
+            {
+                if (ChatChannelsEntry const* entry = chn->GetChannelEntry())
+                    _player->RecordTaxiLeftLocalChannel(entry->ChannelID);
+            }
             chn->Leave(_player, true);
+        }
         cMgr->LeftChannel(channelname);
     }
 }

@@ -328,6 +328,9 @@ void TaxiMovementGenerator::Initialize(Unit& unit)
 
     unit.addUnitState(UNIT_STAT_TAXI_FLIGHT);
     unit.SetFlag(UNIT_FIELD_FLAGS, (UNIT_FLAG_CLIENT_CONTROL_LOST | UNIT_FLAG_TAXI_FLIGHT));
+
+    if (unit.GetTypeId() == TYPEID_PLAYER)
+        static_cast<Player&>(unit).SnapshotTaxiLocalChannels();
 }
 
 void TaxiMovementGenerator::Finalize(Unit& unit)
@@ -341,6 +344,9 @@ void TaxiMovementGenerator::Finalize(Unit& unit)
     // Client-controlled unit should have control restored
     if (const Player* controllingClientPlayer = unit.GetClientControlling())
         controllingClientPlayer->UpdateClientControl(&unit, true);
+
+    if (unit.GetTypeId() == TYPEID_PLAYER)
+        static_cast<Player&>(unit).RestoreTaxiLocalChannels();
 
     AbstractPathMovementGenerator::Finalize(unit);
 }

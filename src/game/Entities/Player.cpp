@@ -509,6 +509,7 @@ Player::Player(WorldSession* session): Unit(), m_taxiTracker(*this), m_mover(thi
     m_zoneUpdateId = 0;
     m_zoneUpdateTimer = 0;
     m_positionStatusUpdateTimer = 0;
+    m_taxiLocalChannelMask = 0;
 
     m_areaUpdateId = 0;
 
@@ -4873,7 +4874,26 @@ void Player::CleanupChannels()
     DEBUG_LOG("Player: channels cleaned up!");
 }
 
+enum TaxiLocalChannelMask : uint32
+{
+    TAXI_LOCAL_CHANNEL_GENERAL       = 0x01,
+    TAXI_LOCAL_CHANNEL_LOCAL_DEFENSE = 0x02,
+    TAXI_LOCAL_CHANNEL_TRADE         = 0x04,
+};
+
 void Player::UpdateLocalChannels(uint32 newZone)
+{
+    // Dispatch ChannelMgr mutations onto the World thread (safe under multi-threaded map updates).
+    ObjectGuid const playerGuid = GetObjectGuid();
+    sWorld.GetMessager().AddMessage([playerGuid, newZone](World* /*world*/)
+    {
+        if (Player* player = sObjectMgr.GetPlayer(playerGuid))
+            if (player->IsInWorld())
+                player->UpdateLocalChannelsInternal(newZone);
+    });
+}
+
+void Player::UpdateLocalChannelsInternal(uint32 newZone)
 {
     if (m_channels.empty())
         return;
@@ -4894,8 +4914,8 @@ void Player::UpdateLocalChannels(uint32 newZone)
 
         ChatChannelsEntry const* ch = (*i)->GetChannelEntry();
 
-        // skip non built-in channels or global channel without zone name in pattern
-        if (!ch || (ch->flags & 4) == 4)
+        // skip non built-in channels, global channels, or city-only channels (Trade/GuildRecruitment use "City")
+        if (!ch || (ch->flags & (Channel::CHANNEL_DBC_FLAG_GLOBAL | Channel::CHANNEL_DBC_FLAG_CITY_ONLY | Channel::CHANNEL_DBC_FLAG_CITY_ONLY2)))
             continue;
 
         //  new channel
@@ -4915,6 +4935,130 @@ void Player::UpdateLocalChannels(uint32 newZone)
         }
     }
     DEBUG_LOG("Player: channels cleaned up!");
+}
+
+void Player::RecordTaxiLeftLocalChannel(uint32 channelId)
+{
+    switch (channelId)
+    {
+        case CHANNEL_ID_GENERAL:
+            m_taxiLocalChannelMask |= TAXI_LOCAL_CHANNEL_GENERAL;
+            break;
+        case CHANNEL_ID_LOCAL_DEFENSE:
+            m_taxiLocalChannelMask |= TAXI_LOCAL_CHANNEL_LOCAL_DEFENSE;
+            break;
+        case CHANNEL_ID_TRADE:
+            m_taxiLocalChannelMask |= TAXI_LOCAL_CHANNEL_TRADE;
+            break;
+        default:
+            break;
+    }
+}
+
+void Player::SnapshotTaxiLocalChannels()
+{
+#ifdef ENABLE_PLAYERBOTS
+    if (!isRealPlayer())
+        return;
+#endif
+    ObjectGuid const playerGuid = GetObjectGuid();
+    sWorld.GetMessager().AddMessage([playerGuid](World* /*world*/)
+    {
+        Player* player = sObjectMgr.GetPlayer(playerGuid);
+        if (!player || !player->IsInWorld())
+            return;
+
+        player->m_taxiLocalChannelMask = 0;
+        for (Channel* ch : player->m_channels)
+        {
+            if (ChatChannelsEntry const* entry = ch->GetChannelEntry())
+                player->RecordTaxiLeftLocalChannel(entry->ChannelID);
+        }
+    });
+}
+
+void Player::RestoreTaxiLocalChannels()
+{
+#ifdef ENABLE_PLAYERBOTS
+    if (!isRealPlayer())
+        return;
+#endif
+    ObjectGuid const playerGuid = GetObjectGuid();
+    sWorld.GetMessager().AddMessage([playerGuid](World* /*world*/)
+    {
+        Player* player = sObjectMgr.GetPlayer(playerGuid);
+        if (!player || !player->IsInWorld() || player->IsTaxiFlying())
+            return;
+
+        uint32 const mask = player->m_taxiLocalChannelMask;
+        player->m_taxiLocalChannelMask = 0;
+
+        uint32 const destZone = player->GetZoneId();
+        AreaTableEntry const* currentZone = GetAreaEntryByAreaID(destZone);
+        if (!currentZone)
+            return;
+
+        ChannelMgr* cMgr = channelMgr(player->GetTeam());
+        if (!cMgr)
+            return;
+
+        // Migrate any local channels still in m_channels before rejoining dropped ones.
+        player->UpdateLocalChannelsInternal(destZone);
+
+        bool const inCapital = (currentZone->flags & AREA_FLAG_CAPITAL) != 0;
+        if (!inCapital)
+        {
+            for (JoinedChannelsList::iterator i = player->m_channels.begin(), next; i != player->m_channels.end(); i = next)
+            {
+                next = i; ++next;
+                Channel* ch = *i;
+                ChatChannelsEntry const* entry = ch->GetChannelEntry();
+                if (entry && entry->ChannelID == CHANNEL_ID_TRADE)
+                {
+                    std::string name = ch->GetName();
+                    ch->Leave(player, true);
+                    cMgr->LeftChannel(name);
+                }
+            }
+        }
+
+        if (!mask)
+            return;
+
+        LocaleConstant const locale = player->GetSession()->GetSessionDbcLocale();
+        std::string const currentZoneName = currentZone->area_name[locale];
+
+        auto ensureBuiltinChannel = [&](uint32 channelId, std::string const& zoneName)
+        {
+            for (Channel* ch : player->m_channels)
+            {
+                if (ChatChannelsEntry const* entry = ch->GetChannelEntry())
+                    if (entry->ChannelID == channelId)
+                        return;
+            }
+
+            ChatChannelsEntry const* chEntry = GetChatChannelsEntryFor("", channelId);
+            if (!chEntry)
+                return;
+
+            char buf[100];
+            snprintf(buf, sizeof(buf), chEntry->pattern[locale], zoneName.c_str());
+            if (Channel* newChannel = cMgr->GetJoinChannel(buf))
+                newChannel->Join(player, "");
+        };
+
+        if (mask & TAXI_LOCAL_CHANNEL_GENERAL)
+            ensureBuiltinChannel(CHANNEL_ID_GENERAL, currentZoneName);
+
+        if (inCapital && (mask & (TAXI_LOCAL_CHANNEL_GENERAL | TAXI_LOCAL_CHANNEL_TRADE)))
+        {
+            if (AreaTableEntry const* cityArea = GetAreaEntryByAreaID(3459))
+                ensureBuiltinChannel(CHANNEL_ID_TRADE, cityArea->area_name[locale]);
+        }
+
+        if (mask & TAXI_LOCAL_CHANNEL_LOCAL_DEFENSE)
+            ensureBuiltinChannel(CHANNEL_ID_LOCAL_DEFENSE, currentZoneName);
+    });
 }
 
 void Player::LeaveLFGChannel()
