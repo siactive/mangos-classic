@@ -62,7 +62,18 @@ All new `mangosd.conf` settings default to **upstream-compatible behavior** (`0`
 
 ---
 
-## 4. Quick-Start `mangosd.conf` Options
+## 4. Bug Fixes
+
+| Issue | Commit | Summary |
+|---|---|---|
+| [`#1`](https://github.com/siactive/mangos-classic/issues/1) | `4b83e18fa` | Defer cross-map `ObjectAccessor::ConvertCorpseForPlayer` mutations to `targetMap->GetMessager()` so parallel continent sense never hits `IsReadOnlySenseActive()` asserts. |
+| [`#2`](https://github.com/siactive/mangos-classic/issues/2) | `74dbb7b36` | Allow gather skill-ups in `Spell::EffectOpenLock` on refilled multi-tap mineral veins (`GetUseCount() > 0 && GetLootState() == GO_READY`) once per player via `IsInSkillupList`, and transition `GO_READY` -> `GO_ACTIVATED` in `Spell::SendLoot`. |
+| [`#3`](https://github.com/siactive/mangos-classic/issues/3) | `3a23b6de6` | Guard `Player::UpdateAI` with `IsInWorld()` after `Player::Update` inside `Map::Update`. |
+| [`#4`](https://github.com/siactive/mangos-classic/issues/4) | `c20d90559` | Guard unloaded-grid relocations, join `AhBot` workers before `World` stops, and guard Windows hidden-console CLI input with `GetConsoleMode`. |
+
+---
+
+## 5. Quick-Start `mangosd.conf` Options
 
 All options below are documented in `src/mangosd/mangosd.conf.dist.in` with their upstream-compatible defaults.
 
