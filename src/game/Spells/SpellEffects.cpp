@@ -2175,6 +2175,8 @@ void Spell::SendLoot(ObjectGuid guid, LootType loottype, LockType lockType)
                     loot = new Loot((Player*)m_caster, gameObjTarget, loottype);
                     TakeCastItem();
                 }
+                else if (gameObjTarget->GetLootState() == GO_READY)
+                    gameObjTarget->SetLootState(GO_ACTIVATED);
                 loot->ShowContentTo((Player*)m_caster);
                 return;
             }
@@ -2236,7 +2238,14 @@ void Spell::EffectOpenLock(SpellEffectIndex eff_idx)
         // update skill if really known
         if (uint32 pureSkillValue = player->GetSkillValuePure(m_effectSkillInfo[eff_idx].skillId))
         {
-            if (gameObjTarget && !gameObjTarget->m_loot)
+            const bool isRefilledVein = gameObjTarget
+                && gameObjTarget->GetGoType() == GAMEOBJECT_TYPE_CHEST
+                && gameObjTarget->GetGOInfo()->chest.minSuccessOpens != 0
+                && gameObjTarget->GetGOInfo()->chest.maxSuccessOpens > gameObjTarget->GetGOInfo()->chest.minSuccessOpens
+                && gameObjTarget->GetUseCount() > 0
+                && gameObjTarget->GetLootState() == GO_READY;
+
+            if (gameObjTarget && (!gameObjTarget->m_loot || isRefilledVein))
             {
                 // Allow one skill-up until respawned
                 if (!gameObjTarget->IsInSkillupList(player))

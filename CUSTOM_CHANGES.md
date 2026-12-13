@@ -51,6 +51,7 @@ All new `mangosd.conf` settings default to **upstream-compatible behavior** (`0`
   - `Map::CollectPendingBotRespawns` lightweight sweep so non-`DYNGUID` mobs/objects respawn cleanly in bot-occupied zones even without real players nearby.
 - **Remote Bot Combat Updates (`BotRemoteCombatUpdateInterval`):** Keeps creatures fighting/evading bots and bot pets/totems updating at configurable intervals outside real-player range.
 - **World PvP Guard/Civilian Defense Hook:** `Creature::SendZoneUnderAttackMessage` fires on both `CreatureAI::EnterCombat` (guard/civilian aggro) and `guardAI::JustDied` (guard death), queueing under-attack alerts thread-safely into `PlayerBots` town defense.
+- **Multi-Tap Mineral Vein Skill-Ups:** `Spell::EffectOpenLock` grants gather skill-ups on refilled multi-tap `GAMEOBJECT_TYPE_CHEST` veins (`GetUseCount() > 0 && GetLootState() == GO_READY`) once per player until respawn (`IsInSkillupList`), and `Spell::SendLoot` transitions refilled `GO_READY` chest loot back to `GO_ACTIVATED` on open.
 
 ---
 
