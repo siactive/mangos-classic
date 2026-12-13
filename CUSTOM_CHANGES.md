@@ -50,7 +50,7 @@ All new `mangosd.conf` settings default to **upstream-compatible behavior** (`0`
   - Scales Herbalism/Mining node respawns by zone population (`DynamicRespawn.Resource*`, `Rate.Resource.Respawn`), strictly excluding quest/treasure chests and protecting long-timer rare herbs (e.g. Black Lotus `>= 1800s`).
   - `Map::CollectPendingBotRespawns` lightweight sweep so non-`DYNGUID` mobs/objects respawn cleanly in bot-occupied zones even without real players nearby.
 - **Remote Bot Combat Updates (`BotRemoteCombatUpdateInterval`):** Keeps creatures fighting/evading bots and bot pets/totems updating at configurable intervals outside real-player range.
-- **World PvP Guard/Civilian Hook:** `Creature::SendZoneUnderAttackMessage` notifies `PlayerBots` when faction town guards/civilians are aggroed or killed.
+- **World PvP Guard/Civilian Defense Hook:** `Creature::SendZoneUnderAttackMessage` fires on both `CreatureAI::EnterCombat` (guard/civilian aggro) and `guardAI::JustDied` (guard death), queueing under-attack alerts thread-safely into `PlayerBots` town defense.
 
 ---
 
