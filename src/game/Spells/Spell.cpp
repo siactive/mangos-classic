@@ -2002,7 +2002,7 @@ void Spell::SetTargetMap(SpellEffectIndex effIndex, uint32 targetMode, bool targ
         }
         case TARGET_LOCATION_CASTER_FISHING_SPOT:
         {
-            float x, y, z;
+            float x = 0.0f, y = 0.0f, z = 0.0f;
             // special code for fishing bobber (TARGET_LOCATION_CASTER_FISHING_SPOT), should not try to avoid objects
             // nor try to find ground level, but randomly vary in angle
             float min_dis = GetSpellMinRange(sSpellRangeStore.LookupEntry(m_spellInfo->rangeIndex));
@@ -2010,6 +2010,7 @@ void Spell::SetTargetMap(SpellEffectIndex effIndex, uint32 targetMode, bool targ
             SpellCastResult result = SPELL_CAST_OK;
             for (uint32 i = 0; i < 10; ++i)
             {
+                result = SPELL_CAST_OK;
                 float dis = rand_norm_f() * (max_dis - min_dis) + min_dis;
                 // calculate angle variation for roughly equal dimensions of target area
                 float max_angle = (max_dis - min_dis) / (max_dis + m_caster->GetObjectBoundingRadius());
@@ -2030,102 +2031,25 @@ void Spell::SetTargetMap(SpellEffectIndex effIndex, uint32 targetMode, bool targ
                     result = SPELL_FAILED_LINE_OF_SIGHT;
                     continue;
                 }
+
+                break;
             }
 
-            uint32 mapId = m_caster->GetMapId();
+            if (result != SPELL_CAST_OK)
+            {
+                SendCastResult(result);
+                finish(false);
+                return;
+            }
+
             uint32 zone, area;
             m_caster->GetTerrain()->GetZoneAndAreaId(zone, area, x, y, z);
-            // vanilla brackets - 0, 55, 130, 205, 330
-            // tbc brackets - 305, 355, 380, 430
-            uint32 minimumRequiredSkill = 500; // catch setting for missing cases so its noticable
-            switch (mapId)
-            {
-                case 0:
-                    switch (zone)
-                    {
-                        case 1: // dun morogh
-                        case 12: // elwynn
-                        case 38: // loch modan
-                        case 40: // westfall
-                        case 85: // tirisfal
-                        case 130: // silverpine
-                            minimumRequiredSkill = 0;
-                            break;
-                        case 10: // duskwood
-                        case 11: // wetlands
-                        case 44: // redridge
-                        case 267: // hillsbrad
-                        case 1519: // stormwind
-                            minimumRequiredSkill = 55;
-                            break;
-                        case 33: // stranglethorn
-                        case 45: // arathi
-                            minimumRequiredSkill = 130;
-                            break;
-                        case 28: // western plaguelands
-                        case 47: // hinterlands
-                            minimumRequiredSkill = 205;
-                            break;
-                        case 41: // deadwind
-                        case 139: // eastern plaguelands
-                            minimumRequiredSkill = 330;
-                            break;
-                    }
-                    break;
-                case 1:
-                    switch (zone)
-                    {
-                        case 14: // durotar
-                        case 17: // barrens
-                        case 141: // teldrassil
-                        case 148: // darkshore
-                        case 215: // mulgore
-                        case 1657: // darnassus
-                            minimumRequiredSkill = 0;
-                            break;
-                        case 331: // ashenvale
-                        case 406: // stonetalon
-                            minimumRequiredSkill = 55;
-                            break;
-                        case 15: // dustwallow
-                        case 405: // desolace
-                            minimumRequiredSkill = 130;
-                            break;
-                        case 357: // feralas
-                            switch (area)
-                            {
-                                case 1112: // jademir lake
-                                    minimumRequiredSkill = 330;
-                                    break;
-                                default:
-                                    minimumRequiredSkill = 205;
-                                    break;
-                            }
-                            break;
-                        case 440: // tanaris
-                            minimumRequiredSkill = 205;
-                            break;
-                        case 16: // azshara
-                        case 618: // winterspring
-                            minimumRequiredSkill = 330;
-                            break;
-                    }
-                    break;
-                case 43: // wailing caverns
-                case 48: // blackfathom
-                    minimumRequiredSkill = 55;
-                    break;
-                case 189: // scarlet monastery
-                case 349: // maraudon
-                    minimumRequiredSkill = 205;
-                    break;
-                case 289: // scholomance
-                case 309: // zulgurub
-                case 329: // stratholme
-                case 429: // dire maul
-                    minimumRequiredSkill = 330;
-                    break;
-            }
+
+            int32 baseSkill = sObjectMgr.GetFishingBaseSkillLevel(area);
+            if (!baseSkill)
+                baseSkill = sObjectMgr.GetFishingBaseSkillLevel(zone);
+
+            uint32 minimumRequiredSkill = baseSkill == 0 ? 500 : (baseSkill > 0 ? uint32(baseSkill) : 0);
 
             uint32 fishingSkill = m_caster->IsPlayer() ? static_cast<Player*>(m_caster)->GetSkillValue(SKILL_FISHING) : 0;
             if (fishingSkill < minimumRequiredSkill)

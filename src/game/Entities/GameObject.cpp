@@ -2938,9 +2938,9 @@ bool GameObject::NeedsBotRespawnTracking() const
             return type == GAMEOBJECT_TYPE_CHEST || type == GAMEOBJECT_TYPE_GOOBER || type == GAMEOBJECT_TYPE_FISHINGNODE;
         }
         case GO_NOT_READY:
-            return GetGoType() == GAMEOBJECT_TYPE_CHEST && m_goInfo && m_goInfo->chest.chestRestockTime != 0;
+            return GetGoType() == GAMEOBJECT_TYPE_FISHINGNODE || (GetGoType() == GAMEOBJECT_TYPE_CHEST && m_goInfo && m_goInfo->chest.chestRestockTime != 0);
         case GO_READY:
-            return m_respawnTime > 0 && !IsUsingNewSpawningSystem();
+            return GetGoType() == GAMEOBJECT_TYPE_FISHINGNODE || (m_respawnTime > 0 && !IsUsingNewSpawningSystem());
         default:
             return false;
     }
