@@ -1,6 +1,8 @@
 # C(ontinued)-MaNGOS -- README
 [![Windows](../../actions/workflows/windows.yml/badge.svg)](../../actions/workflows/windows.yml) [![Ubuntu](../../actions/workflows/ubuntu.yml/badge.svg)](../../actions/workflows/ubuntu.yml) [![MacOS](../../actions/workflows/macos.yml/badge.svg)](../../actions/workflows/macos.yml)
 
+> **Custom Fork (`siactive/mangos-classic`):** Includes multithreaded PlayerBots sense/think support, thread-safe MoveMap/VMap/GridMap, dynamic overworld mob & resource respawn scaling, raid content phasing, and high-bot-count performance fixes. Paired with [siactive/playerbots](https://github.com/siactive/playerbots) (`local-custom`). See **[CUSTOM_CHANGES.md](CUSTOM_CHANGES.md)** for full details and `mangosd.conf` options.
+
 This file is part of the CMaNGOS Project. See [AUTHORS](AUTHORS.md) and [COPYRIGHT](COPYRIGHT.md) files for Copyright information
 
 ## Welcome to C(ontinued)-MaNGOS

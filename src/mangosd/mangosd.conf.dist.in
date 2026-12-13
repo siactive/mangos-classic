@@ -1815,3 +1815,61 @@ Metric.Password = ""
 
 Dummy.Debug1 = 0
 Dummy.Debug2 = 0
+
+###################################################################################################################
+# LOCAL CUSTOMIZATIONS (siactive/mangos-classic)
+#
+# Recommended when running PlayerBots with Option 1B parallel bot sense/think:
+#   MapUpdate.Threads = 8
+#   mmap.preload = 1          (required for AiPlayerbot.SenseThreads > 0)
+#
+#    ContentPhase
+#        Progression gate for raid/dungeon content (1=MC/Ony/DM, 2=+BWL/ZG, 3=+AQ20/40, 4=+Naxx).
+#        Supports live `.reload config`. Default: 4
+#
+#    NoResetTalentsCost
+#        Enable free player and pet talent respecs. Default: 0 (off)
+#
+#    DynamicRespawn.* / Rate.Creature.Respawn
+#        Overworld normal/elite creature respawn & corpse decay scaling by nearby players+bots.
+#        Excludes rares, world bosses, instances, and guards. Supports `.reload config`.
+#        Defaults: DynamicRespawn.Enabled=0, Rate.Creature.Respawn=1.0, Range=150.0,
+#                  Threshold=1, ScalePerPlayer=0.5, MinTime=15, LootedCorpseDelay=8, UnlootedCorpseMin=35
+#
+#    DynamicRespawn.Resource* / Rate.Resource.Respawn
+#        Overworld Herbalism/Mining node respawn scaling by zone player count (excludes quest/treasure chests).
+#        Applies separate guardrails for long-timer rare herbs (e.g. Black Lotus >= 1800s).
+#        Defaults: DynamicRespawn.ResourceEnabled=0, Rate.Resource.Respawn=1.0, ResourceThreshold=10,
+#                  ResourceScalePerPlayer=0.04, ResourceMaxSpeedup=4.0, ResourceMinTime=75,
+#                  ResourceRareThresholdSec=1800, ResourceRareMaxSpeedup=2.0, ResourceRareMinTime=1800
+#
+#    BotRemoteCombatUpdateInterval
+#        Update interval (ms) for creatures fighting/evading bots plus bot pets/totems outside player range
+#        when AiPlayerbot.DisableBotOptimizations = 0. Recommended with PlayerBots: 200. Default: 0 (off)
+#
+###################################################################################################################
+
+ContentPhase = 4
+NoResetTalentsCost = 0
+
+DynamicRespawn.Enabled = 0
+Rate.Creature.Respawn = 1.0
+DynamicRespawn.Range = 150.0
+DynamicRespawn.Threshold = 1
+DynamicRespawn.ScalePerPlayer = 0.5
+DynamicRespawn.MinTime = 15
+DynamicRespawn.LootedCorpseDelay = 8
+DynamicRespawn.UnlootedCorpseMin = 35
+
+DynamicRespawn.ResourceEnabled = 0
+Rate.Resource.Respawn = 1.0
+DynamicRespawn.ResourceThreshold = 10
+DynamicRespawn.ResourceScalePerPlayer = 0.04
+DynamicRespawn.ResourceMaxSpeedup = 4.0
+DynamicRespawn.ResourceMinTime = 75
+DynamicRespawn.ResourceRareThresholdSec = 1800
+DynamicRespawn.ResourceRareMaxSpeedup = 2.0
+DynamicRespawn.ResourceRareMinTime = 1800
+
+BotRemoteCombatUpdateInterval = 0
+

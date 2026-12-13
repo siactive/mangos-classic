@@ -1,0 +1,91 @@
+# Custom Changes (`siactive/mangos-classic`)
+
+Based on [`cmangos/mangos-classic`](https://github.com/cmangos/mangos-classic) (`02156d7`), built to run **paired** with [`siactive/playerbots`](https://github.com/siactive/playerbots) (`local-custom` branch) for high-population Vanilla 1.12.1 + PlayerBots servers (1,500–2,000+ concurrent bots).
+
+## Paired Build Instructions
+
+`src/CMakeLists.txt` is configured to fetch `https://github.com/siactive/playerbots.git` (`local-custom`) automatically when `-DBUILD_PLAYERBOTS=ON` is set.
+
+If you clone both repositories locally and want offline/pinned builds (so CMake does not touch your local `PlayerBots` checkout), pass:
+
+```powershell
+-DFETCHCONTENT_FULLY_DISCONNECTED=ON `
+-DFETCHCONTENT_UPDATES_DISCONNECTED=ON `
+-DFETCHCONTENT_SOURCE_DIR_PLAYERBOTS="<path-to-playerbots>"
+```
+
+All new `mangosd.conf` settings default to **upstream-compatible behavior** (`0` / off, or Phase 4) unless explicitly enabled in your server config.
+
+---
+
+## 1. Multithreading & Concurrency (Phase 1+2 + Option 1B)
+
+- **Thread-Safe Navigation & Geometry:**
+  - `MoveMap` / `PathFinder`: read-only preloaded navmeshes (`mmap.preload = 1`) and thread-local (`thread_local`) `dtNavMeshQuery` handling without cross-thread use-after-free on teardown.
+  - `VMap` / `DynamicTree` / `MapTree`: shared read/lookup thread safety.
+  - `GridMap`: atomic lazy height/area/liquid cache reads safe across concurrent worker threads.
+  - `ObjectAccessor` / `ObjectMgr`: hardened concurrent read/lookup locking.
+- **Map Workers & Read-Only Bot Sense/Think Barrier (Option 1B):**
+  - `src/game/Maps/BotSenseState.h` (`ReadOnlySenseScope` tripwire) + 4-phase continent barrier in `Map::Update`:
+    1. **Stage 0 (Serial PreSense):** updates bot state/timers safely on the map thread.
+    2. **Stage A (Parallel Sense/Think):** dispatches ready continent bots to `BotSenseTaskPool` worker threads under `m_readOnlySenseActive` + `Player`/`Spell`/`Database` write-trap guards.
+    3. **Stage B (Serial Apply/Execute):** applies planned triggers/actions safely on the map thread, falling back seamlessly for any deferred cross-bot state changes.
+
+### Verified Soak Benchmarks (i7-13700K, Windows Release x64)
+
+| Run | Bots Online | `Avg Diff` (Mean / p50) | `Max Diff` (p95 / Peak) | Notes |
+|---|---|---|---|---|
+| Production Baseline (`57m23s`) | ~1,921–1,929 | 82.33 ms / 86 ms | 1,877 ms / 1,877 ms | Single-threaded bot AI + sync Detour probes (`1,775 ms` max `getFullPath`) |
+| Phase 1+2 (`2h08m`) | ~1,943–1,965 (peak 1,973) | 81.4 ms / 87 ms | 200 ms / 200 ms | Async Detour (`BotAsyncTaskPool`, 0 drops over 405,449 jobs), `getFullPath` max `75.78 ms`, 0 crashes |
+| Phase 1+2 + Option 1B (`1h19m`, concurrent w/ live prod) | ~1,619–1,628 | **55.58 ms / 57 ms** | **139 ms / 139 ms** | 8 sense + 6 async threads; compressed ~110.6 ms EK AI CPU down to ~51.8 ms main-thread wall (`senseWall` 8.52 ms), 0 crashes |
+
+---
+
+## 2. Gameplay & World Features
+
+- **Raid Content Phasing (`ContentPhase`):** Gates raid/dungeon content cleanly across 4 phases (`1` = MC/Ony/DM, `2` = +BWL/ZG, `3` = +AQ20/40, `4` = +Naxx); GMs bypass, supports `.reload config`.
+- **Free Talent Respecs (`NoResetTalentsCost`):** Optional zero-cost player and pet talent resets.
+- **Dynamic Overworld Creature & Resource Respawn Scaling:**
+  - Scales normal/elite creature respawn and corpse cleanup by nearby player+bot density (`DynamicRespawn.*`, `Rate.Creature.Respawn`), excluding rares, world bosses, instances, and guards.
+  - Scales Herbalism/Mining node respawns by zone population (`DynamicRespawn.Resource*`, `Rate.Resource.Respawn`), strictly excluding quest/treasure chests and protecting long-timer rare herbs (e.g. Black Lotus `>= 1800s`).
+  - `Map::CollectPendingBotRespawns` lightweight sweep so non-`DYNGUID` mobs/objects respawn cleanly in bot-occupied zones even without real players nearby.
+- **Remote Bot Combat Updates (`BotRemoteCombatUpdateInterval`):** Keeps creatures fighting/evading bots and bot pets/totems updating at configurable intervals outside real-player range.
+- **World PvP Guard/Civilian Hook:** `Creature::SendZoneUnderAttackMessage` notifies `PlayerBots` when faction town guards/civilians are aggroed or killed.
+
+---
+
+## 3. High-Bot-Count Performance, Stability & Build Fixes
+
+- Skips bot client visibility/UpdateData/zlib packet serialization, skips visibility grid scans on playerless maps, filters area-broadcast fan-out (`ShouldDeliverBroadcastToBot`), scopes `ActiveZonePlayerRange` checks, guards unloaded-grid relocations, and guards `Player::UpdateAI` with `IsInWorld`.
+- Ensures `World::CleanupsBeforeStop` joins `AhBot` worker threads cleanly before halting, guards Windows CLI input threads (`GetConsoleMode`) for hidden/non-interactive launches, and installs `mangosd.pdb` in `Release` builds.
+
+---
+
+## 4. Quick-Start `mangosd.conf` Options
+
+All options below are documented in `src/mangosd/mangosd.conf.dist.in` with their upstream-compatible defaults.
+
+| Key | C++ Default | Recommended (1,500+ Bots) | Purpose |
+|---|---|---|---|
+| `MapUpdate.Threads` | `3` | `8` | Parallel map update threads |
+| `mmap.preload` | `0` | `1` | Preload navmeshes (**required** for `AiPlayerbot.SenseThreads > 0`) |
+| `BotRemoteCombatUpdateInterval` | `0` | `200` | 5 Hz updates for remote bot combat & pets/totems |
+| `ContentPhase` | `4` | `1`–`4` | Progression gate (`1`=MC/Ony/DM .. `4`=Naxx) |
+| `NoResetTalentsCost` | `0` | `0` or `1` | Free player/pet talent resets |
+| `DynamicRespawn.Enabled` | `0` | `1` | Scale overworld mob respawn/corpse decay by nearby pop |
+| `Rate.Creature.Respawn` | `1.0` | `1.0` | Base creature respawn multiplier |
+| `DynamicRespawn.Range` | `150.0` | `120.0` | Nearby player+bot scan radius (yd) |
+| `DynamicRespawn.Threshold` | `1` | `4` | Players+bots before creature speedup begins |
+| `DynamicRespawn.ScalePerPlayer` | `0.5` | `0.25` | Speedup per extra player/bot |
+| `DynamicRespawn.MinTime` | `15` | `45` | Minimum creature respawn floor (sec) |
+| `DynamicRespawn.LootedCorpseDelay` | `8` | `12` | Looted corpse decay floor (sec) |
+| `DynamicRespawn.UnlootedCorpseMin` | `35` | `45` | Unlooted corpse decay floor (sec) |
+| `DynamicRespawn.ResourceEnabled` | `0` | `1` | Scale Herbalism/Mining node respawns by zone pop |
+| `Rate.Resource.Respawn` | `1.0` | `1.0` | Base resource node respawn multiplier |
+| `DynamicRespawn.ResourceThreshold` | `10` | `10` | Zone players+bots before node speedup starts |
+| `DynamicRespawn.ResourceScalePerPlayer` | `0.04` | `0.04` | Resource speedup per extra zone player |
+| `DynamicRespawn.ResourceMaxSpeedup` | `4.0` | `4.0` | Max speedup for standard herb/mine nodes |
+| `DynamicRespawn.ResourceMinTime` | `75` | `75` | Min respawn floor for standard nodes (sec) |
+| `DynamicRespawn.ResourceRareThresholdSec` | `1800` | `1800` | Base respawn threshold identifying rare nodes (sec) |
+| `DynamicRespawn.ResourceRareMaxSpeedup` | `2.0` | `2.0` | Max speedup cap for rare nodes |
+| `DynamicRespawn.ResourceRareMinTime` | `1800` | `1800` | Min respawn floor for rare nodes (sec) |
