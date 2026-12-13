@@ -29,6 +29,7 @@
 #include "Entities/ObjectGuid.h"
 #include "World/World.h"
 
+#include <memory>
 #include <mutex>
 
 #define CLASS_LOCK MaNGOS::ClassLevelLockable<ObjectAccessor, std::mutex>
@@ -163,24 +164,36 @@ ObjectAccessor::GetCorpseForPlayerGUID(ObjectGuid guid)
     return iter->second;
 }
 
-void
-ObjectAccessor::RemoveCorpse(Corpse* corpse)
+bool
+ObjectAccessor::DetachCorpseFromLookup(Corpse* corpse, bool removeFromWorld, bool deleteCellData)
 {
     MANGOS_ASSERT(corpse && corpse->GetType() != CORPSE_BONES);
 
     Guard guard(i_corpseGuard);
     Player2CorpsesMapType::iterator iter = i_player2corpse.find(corpse->GetOwnerGuid());
-    if (iter == i_player2corpse.end())
-        return;
+    if (iter == i_player2corpse.end() || iter->second != corpse)
+        return false;
 
-    // build mapid*cellid -> guid_set map
-    CellPair cell_pair = MaNGOS::ComputeCellPair(corpse->GetPositionX(), corpse->GetPositionY());
-    uint32 cell_id = (cell_pair.y_coord * TOTAL_NUMBER_OF_CELLS_PER_MAP) + cell_pair.x_coord;
+    if (deleteCellData)
+    {
+        // build mapid*cellid -> guid_set map
+        CellPair cell_pair = MaNGOS::ComputeCellPair(corpse->GetPositionX(), corpse->GetPositionY());
+        uint32 cell_id = (cell_pair.y_coord * TOTAL_NUMBER_OF_CELLS_PER_MAP) + cell_pair.x_coord;
 
-    sObjectMgr.DeleteCorpseCellData(corpse->GetMapId(), cell_id, corpse->GetOwnerGuid().GetCounter());
-    corpse->RemoveFromWorld();
+        sObjectMgr.DeleteCorpseCellData(corpse->GetMapId(), cell_id, corpse->GetOwnerGuid().GetCounter());
+    }
+
+    if (removeFromWorld)
+        corpse->RemoveFromWorld();
 
     i_player2corpse.erase(iter);
+    return true;
+}
+
+void
+ObjectAccessor::RemoveCorpse(Corpse* corpse)
+{
+    DetachCorpseFromLookup(corpse, true, true);
 }
 
 void
@@ -221,6 +234,46 @@ ObjectAccessor::AddCorpsesToGrid(GridPair const& gridpair, GridType& grid, Map* 
         }
 }
 
+namespace
+{
+    Corpse* SpawnBonesFromCorpse(Map* map, Corpse* corpse, ObjectGuid player_guid, bool insignia)
+    {
+        Corpse* bones = nullptr;
+        // create the bones only if the map and the grid is loaded at the corpse's location
+        // ignore bones creating option in case insignia
+        if (map && (insignia ||
+                    (map->IsBattleGround() ? sWorld.getConfig(CONFIG_BOOL_DEATH_BONES_BG) : sWorld.getConfig(CONFIG_BOOL_DEATH_BONES_WORLD))) &&
+                !map->IsRemovalGrid(corpse->GetPositionX(), corpse->GetPositionY()))
+        {
+            // Create bones, don't change Corpse
+            bones = new Corpse;
+            bones->Create(corpse->GetGUIDLow());
+
+            for (int i = 3; i < CORPSE_END; ++i)                // don't overwrite guid and object type
+                bones->SetUInt32Value(i, corpse->GetUInt32Value(i));
+
+            bones->SetGrid(corpse->GetGrid());
+            // bones->m_time = m_time;                          // don't overwrite time
+            // bones->m_inWorld = m_inWorld;                    // don't overwrite world state
+            // bones->m_type = m_type;                          // don't overwrite type
+            bones->Relocate(corpse->GetPositionX(), corpse->GetPositionY(), corpse->GetPositionZ(), corpse->GetOrientation());
+
+            bones->SetUInt32Value(CORPSE_FIELD_FLAGS, (corpse->GetUInt32Value(CORPSE_FIELD_FLAGS) & CORPSE_FLAG_PVP) | CORPSE_FLAG_BONES);
+            bones->SetOwnerGuid(player_guid);
+
+            for (int i = 0; i < EQUIPMENT_SLOT_END; ++i)
+            {
+                if (corpse->GetUInt32Value(CORPSE_FIELD_ITEM + i))
+                    bones->SetUInt32Value(CORPSE_FIELD_ITEM + i, 0);
+            }
+
+            // add bones in grid store if grid loaded where corpse placed
+            map->Add(bones);
+        }
+        return bones;
+    }
+}
+
 Corpse*
 ObjectAccessor::ConvertCorpseForPlayer(ObjectGuid player_guid, bool insignia)
 {
@@ -235,50 +288,47 @@ ObjectAccessor::ConvertCorpseForPlayer(ObjectGuid player_guid, bool insignia)
 
     DEBUG_LOG("Deleting Corpse and spawning bones.");
 
-    // remove corpse from player_guid -> corpse map
-    RemoveCorpse(corpse);
+    // Find target map before detaching from lookup so cross-map revives dispatch safely to targetMap->GetMessager()
+    Map* map = sMapMgr.FindMap(corpse->GetMapId(), corpse->GetInstanceId());
+    Map* updatingMap = Map::GetCurrentUpdatingMap();
+    if (map && updatingMap && updatingMap != map)
+    {
+        if (!DetachCorpseFromLookup(corpse, false, false))
+            return nullptr;
+
+        corpse->DeleteFromDB();
+
+        uint32 const corpseMapId = corpse->GetMapId();
+        CellPair cell_pair = MaNGOS::ComputeCellPair(corpse->GetPositionX(), corpse->GetPositionY());
+        uint32 const cell_id = (cell_pair.y_coord * TOTAL_NUMBER_OF_CELLS_PER_MAP) + cell_pair.x_coord;
+
+        // Shared ownership ensures no leak even if targetMap closes before executing its messager
+        std::shared_ptr<Corpse> corpseHolder(corpse);
+        map->GetMessager().AddMessage([corpseHolder, player_guid, insignia, corpseMapId, cell_id](Map* targetMap)
+        {
+            Corpse* c = corpseHolder.get();
+            if (!sObjectAccessor.GetCorpseForPlayerGUID(player_guid))
+                sObjectMgr.DeleteCorpseCellData(corpseMapId, cell_id, player_guid.GetCounter());
+            c->RemoveFromWorld();
+            targetMap->Remove(c, false);
+            SpawnBonesFromCorpse(targetMap, c, player_guid, insignia);
+        });
+        return nullptr;
+    }
+
+    // remove corpse from player_guid -> corpse map, cell data, and HashMapHolder
+    if (!DetachCorpseFromLookup(corpse, true, true))
+        return nullptr;
 
     // remove resurrectable corpse from grid object registry (loaded state checked into call)
     // do not load the map if it's not loaded
-    Map* map = sMapMgr.FindMap(corpse->GetMapId(), corpse->GetInstanceId());
     if (map)
         map->Remove(corpse, false);
 
     // remove corpse from DB
     corpse->DeleteFromDB();
 
-    Corpse* bones = nullptr;
-    // create the bones only if the map and the grid is loaded at the corpse's location
-    // ignore bones creating option in case insignia
-    if (map && (insignia ||
-                (map->IsBattleGround() ? sWorld.getConfig(CONFIG_BOOL_DEATH_BONES_BG) : sWorld.getConfig(CONFIG_BOOL_DEATH_BONES_WORLD))) &&
-            !map->IsRemovalGrid(corpse->GetPositionX(), corpse->GetPositionY()))
-    {
-        // Create bones, don't change Corpse
-        bones = new Corpse;
-        bones->Create(corpse->GetGUIDLow());
-
-        for (int i = 3; i < CORPSE_END; ++i)                // don't overwrite guid and object type
-            bones->SetUInt32Value(i, corpse->GetUInt32Value(i));
-
-        bones->SetGrid(corpse->GetGrid());
-        // bones->m_time = m_time;                          // don't overwrite time
-        // bones->m_inWorld = m_inWorld;                    // don't overwrite world state
-        // bones->m_type = m_type;                          // don't overwrite type
-        bones->Relocate(corpse->GetPositionX(), corpse->GetPositionY(), corpse->GetPositionZ(), corpse->GetOrientation());
-
-        bones->SetUInt32Value(CORPSE_FIELD_FLAGS, (corpse->GetUInt32Value(CORPSE_FIELD_FLAGS) & CORPSE_FLAG_PVP) | CORPSE_FLAG_BONES);
-        bones->SetOwnerGuid(player_guid);
-
-        for (int i = 0; i < EQUIPMENT_SLOT_END; ++i)
-        {
-            if (corpse->GetUInt32Value(CORPSE_FIELD_ITEM + i))
-                bones->SetUInt32Value(CORPSE_FIELD_ITEM + i, 0);
-        }
-
-        // add bones in grid store if grid loaded where corpse placed
-        map->Add(bones);
-    }
+    Corpse* bones = SpawnBonesFromCorpse(map, corpse, player_guid, insignia);
 
     // all references to the corpse should be removed at this point
     delete corpse;

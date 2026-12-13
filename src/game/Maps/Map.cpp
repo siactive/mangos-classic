@@ -57,6 +57,13 @@
 #include "playerbot/MapTickProfiler.h"
 #endif
 
+static thread_local Map* t_currentUpdatingMap = nullptr;
+
+Map* Map::GetCurrentUpdatingMap() noexcept
+{
+    return t_currentUpdatingMap;
+}
+
 Map::~Map()
 {
     UnloadAll(true);
@@ -776,6 +783,13 @@ void Map::VisitNearbyCellsOf(WorldObject* obj, TypeContainerVisitor<MaNGOS::Obje
 
 void Map::Update(const uint32& t_diff)
 {
+    struct ScopedUpdatingMap
+    {
+        Map* prev;
+        explicit ScopedUpdatingMap(Map* current) noexcept : prev(t_currentUpdatingMap) { t_currentUpdatingMap = current; }
+        ~ScopedUpdatingMap() noexcept { t_currentUpdatingMap = prev; }
+    } updatingMapGuard(this);
+
 #ifdef ENABLE_PLAYERBOTS
     MapProf::ContinentStats* const mapProf = (i_InstanceId == 0) ? MapProf::GetContinentStats(i_id) : nullptr;
     MapProf::ActiveScope mapProfScope(mapProf);

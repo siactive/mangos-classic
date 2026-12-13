@@ -396,6 +396,7 @@ class Map : public GridRefManager<NGridType>
         void SetLastUpdateDurationMs(uint32 ms) { m_lastUpdateDurationMs.store(ms, std::memory_order_relaxed); }
 
         bool IsReadOnlySenseActive() const noexcept { return m_readOnlySenseActive.load(std::memory_order_acquire); }
+        static Map* GetCurrentUpdatingMap() noexcept;
 
 #ifdef ENABLE_PLAYERBOTS
         bool HasRealPlayers() { return hasRealPlayers; }

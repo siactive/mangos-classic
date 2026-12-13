@@ -4645,7 +4645,8 @@ Corpse* Player::CreateCorpse()
 
 void Player::SpawnCorpseBones()
 {
-    if (sObjectAccessor.ConvertCorpseForPlayer(GetObjectGuid()))
+    bool const hadCorpse = (sObjectAccessor.GetCorpseForPlayerGUID(GetObjectGuid()) != nullptr);
+    if (sObjectAccessor.ConvertCorpseForPlayer(GetObjectGuid()) || hadCorpse)
         if (!GetSession()->PlayerLogoutWithSave())          // at logout we will already store the player
             SaveToDB();                                     // prevent loading as ghost without corpse
 }

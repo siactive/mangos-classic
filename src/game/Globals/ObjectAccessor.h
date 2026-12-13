@@ -112,6 +112,8 @@ class ObjectAccessor : public MaNGOS::Singleton<ObjectAccessor, MaNGOS::ClassLev
 
     private:
 
+        bool DetachCorpseFromLookup(Corpse* corpse, bool removeFromWorld, bool deleteCellData);
+
         Player2CorpsesMapType   i_player2corpse;
 
         typedef std::mutex LockType;
