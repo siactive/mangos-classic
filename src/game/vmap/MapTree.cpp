@@ -98,6 +98,7 @@ namespace VMAP
 
     bool StaticMapTree::getAreaInfo(Vector3& pos, uint32& flags, int32& adtId, int32& rootId, int32& groupId) const
     {
+        std::shared_lock<std::shared_mutex> lock(m_treeMutex);
         AreaInfoCallback intersectionCallBack(iTreeValues);
         iTree.intersectPoint(pos, intersectionCallBack);
         if (intersectionCallBack.aInfo.result)
@@ -114,6 +115,7 @@ namespace VMAP
 
     bool StaticMapTree::GetLocationInfo(const Vector3& pos, LocationInfo& info) const
     {
+        std::shared_lock<std::shared_mutex> lock(m_treeMutex);
         LocationInfoCallback intersectionCallBack(iTreeValues, info);
         iTree.intersectPoint(pos, intersectionCallBack);
         return intersectionCallBack.result;
@@ -143,6 +145,7 @@ namespace VMAP
 
     bool StaticMapTree::getIntersectionTime(const G3D::Ray& pRay, float& pMaxDist, bool pStopAtFirstHit, bool ignoreM2Model) const
     {
+        std::shared_lock<std::shared_mutex> lock(m_treeMutex);
         float distance = pMaxDist;
         MapRayCallback intersectionCallBack(iTreeValues);
         iTree.intersectRay(pRay, intersectionCallBack, distance, pStopAtFirstHit, ignoreM2Model);
@@ -359,6 +362,7 @@ namespace VMAP
 
     void StaticMapTree::UnloadMap(VMapManager2* vm)
     {
+        std::unique_lock<std::shared_mutex> lock(m_treeMutex);
         for (auto& iLoadedSpawn : iLoadedSpawns)
         {
             iTreeValues[iLoadedSpawn.first].setUnloaded();
@@ -373,6 +377,7 @@ namespace VMAP
 
     bool StaticMapTree::LoadMapTile(uint32 tileX, uint32 tileY, VMapManager2* vm)
     {
+        std::unique_lock<std::shared_mutex> lock(m_treeMutex);
         if (!iIsTiled)
         {
             // currently, core creates grids for all maps, whether it has terrain tiles or not
@@ -450,6 +455,7 @@ namespace VMAP
 
     void StaticMapTree::UnloadMapTile(uint32 tileX, uint32 tileY, VMapManager2* vm)
     {
+        std::unique_lock<std::shared_mutex> lock(m_treeMutex);
         uint32 tileID = packTileID(tileX, tileY);
         loadedTileMap::iterator tile = iLoadedTiles.find(tileID);
         if (tile == iLoadedTiles.end())

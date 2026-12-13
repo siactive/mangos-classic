@@ -197,16 +197,29 @@ void MapManager::Update(uint32 diff)
     if (!i_timer.Passed())
         return;
 
+    std::vector<Map*> mapsToUpdate;
+    mapsToUpdate.reserve(i_maps.size());
     for (auto& map : i_maps)
-    {
-        if (m_updater.activated())
-            m_updater.schedule_update(new MapUpdateWorker(*map.second, (uint32)i_timer.GetCurrent(), m_updater));
-        else
-            map.second->Update((uint32)i_timer.GetCurrent());
-    }
+        mapsToUpdate.push_back(map.second.get());
 
     if (m_updater.activated())
+    {
+        // Schedule slowest maps (continents) first so they do not tail-stall the barrier.
+        std::sort(mapsToUpdate.begin(), mapsToUpdate.end(), [](Map const* a, Map const* b)
+        {
+            return a->GetLastUpdateDurationMs() > b->GetLastUpdateDurationMs();
+        });
+
+        for (Map* map : mapsToUpdate)
+            m_updater.schedule_update(new MapUpdateWorker(*map, (uint32)i_timer.GetCurrent(), m_updater));
+
         m_updater.wait();
+    }
+    else
+    {
+        for (Map* map : mapsToUpdate)
+            map->Update((uint32)i_timer.GetCurrent());
+    }
 
     // remove all maps which can be unloaded
     MapMapType::iterator iter = i_maps.begin();

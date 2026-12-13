@@ -24,8 +24,10 @@
 #include <Detour/Include/DetourNavMesh.h>
 #include <Detour/Include/DetourNavMeshQuery.h>
 
+#include <atomic>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 
 class Unit;
 
@@ -66,7 +68,8 @@ namespace MMAP
         NavMeshQuerySet navMeshQueries;     // instanceId to query
         MMapTileSet mmapLoadedTiles;        // maps [map grid coords] to [dtTile]
 
-        bool fullLoaded;
+        mutable std::shared_mutex tilesMutex;
+        std::atomic<bool> fullLoaded{ false };
     };
 
     struct MMapGOData
@@ -98,7 +101,7 @@ namespace MMAP
 
             void loadAllMapTiles(std::string const& basePath, uint32 mapId);
             bool loadMap(std::string const& basePath, uint32 mapId, int32 x, int32 y);
-            bool loadMapInternal(const char* filePath, const std::unique_ptr<MMapData>& mmapData, uint32 packedGridPos, uint32 mapId, int32 x, int32 y);
+            bool loadMapInternal(const char* filePath, const std::shared_ptr<MMapData>& mmapData, uint32 packedGridPos, uint32 mapId, int32 x, int32 y);
             void loadAllGameObjectModels(std::string const& basePath, std::vector<uint32> const& displayIds);
             bool loadGameObject(std::string const& basePath, uint32 displayId);
             bool loadMapInstance(std::string const& basePath, uint32 mapId, uint32 instanceId);
@@ -122,11 +125,12 @@ namespace MMAP
             bool loadMapData(std::string const& basePath, uint32 mapId);
             uint32 packTileID(int32 x, int32 y) const;
 
-            std::unordered_map<uint32, std::unique_ptr<MMapData>> loadedMMaps;
+            std::unordered_map<uint32, std::shared_ptr<MMapData>> loadedMMaps;
+            mutable std::shared_mutex m_mapsMutex;
             std::atomic<uint32> loadedTiles;
 
-            std::unordered_map<uint32, std::unique_ptr<MMapGOData>> m_loadedModels;
-            std::mutex m_modelsMutex;
+            std::unordered_map<uint32, std::shared_ptr<MMapGOData>> m_loadedModels;
+            mutable std::shared_mutex m_modelsMutex;
 
             bool m_enabled;
     };

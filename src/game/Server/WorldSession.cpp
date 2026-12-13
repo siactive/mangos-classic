@@ -530,9 +530,14 @@ bool WorldSession::Update(uint32 diff)
 
 void WorldSession::UpdateMap(uint32 diff)
 {
+    if (!m_socket || m_socket->IsClosed())
+        return;
+
     std::deque<std::unique_ptr<WorldPacket>> recvQueueMapCopy;
     {
         std::lock_guard<std::mutex> guard(m_recvQueueMapLock);
+        if (m_recvQueueMap.empty())
+            return;
         std::swap(recvQueueMapCopy, m_recvQueueMap);
     }
 
@@ -553,13 +558,21 @@ void WorldSession::UpdateMap(uint32 diff)
 #ifdef ENABLE_PLAYERBOTS
 void WorldSession::HandleBotPackets()
 {
-    while (!m_recvQueue.empty())
+    std::deque<std::unique_ptr<WorldPacket>> localQueue;
+    {
+        std::lock_guard<std::mutex> guard(m_recvQueueLock);
+        if (m_recvQueue.empty())
+            return;
+        std::swap(localQueue, m_recvQueue);
+    }
+
+    while (!localQueue.empty())
     {
         if (_player)
             _player->SetCanDelayTeleport(true);
 
-        auto const packet = std::move(m_recvQueue.front());
-        m_recvQueue.pop_front();
+        auto const packet = std::move(localQueue.front());
+        localQueue.pop_front();
         OpcodeHandler const& opHandle = opcodeTable[packet->GetOpcode()];
         (this->*opHandle.handler)(*packet);
 

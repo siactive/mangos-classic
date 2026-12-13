@@ -101,9 +101,11 @@ namespace MMAP
 
     bool MMapManager::loadMapData(std::string const& basePath, uint32 mapId)
     {
-        // we already have this map loaded?
-        if (loadedMMaps.find(mapId) != loadedMMaps.end())
-            return true;
+        {
+            std::shared_lock<std::shared_mutex> readGuard(m_mapsMutex);
+            if (loadedMMaps.find(mapId) != loadedMMaps.end())
+                return true;
+        }
 
         // load and init dtNavMesh - read parameters from file
         uint32 pathLen = basePath.length() + strlen(MAP_FILE_NAME_FORMAT) + 1;
@@ -138,8 +140,15 @@ namespace MMAP
 
         DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:loadMapData: Loaded %03i.mmap", mapId);
 
+        std::unique_lock<std::shared_mutex> writeGuard(m_mapsMutex);
+        if (loadedMMaps.find(mapId) != loadedMMaps.end())
+        {
+            dtFreeNavMesh(mesh);
+            return true;
+        }
+
         // store inside our map list
-        loadedMMaps.emplace(mapId, std::make_unique<MMapData>(mesh));
+        loadedMMaps.emplace(mapId, std::make_shared<MMapData>(mesh));
         return true;
     }
 
@@ -150,28 +159,33 @@ namespace MMAP
 
     bool MMapManager::IsMMapIsLoaded(uint32 mapId, uint32 x, uint32 y) const
     {
-        // get this mmap data
+        std::shared_lock<std::shared_mutex> readGuard(m_mapsMutex);
         auto itr = loadedMMaps.find(mapId);
 
         if (itr == loadedMMaps.end())
             return false;
 
         const auto& mmapData = itr->second;
-
-        uint32 packedGridPos = packTileID(x, y);
-        if (mmapData->mmapLoadedTiles.find(packedGridPos) != mmapData->mmapLoadedTiles.end())
+        if (mmapData->fullLoaded.load(std::memory_order_acquire))
             return true;
 
-        return false;
+        uint32 packedGridPos = packTileID(x, y);
+        std::shared_lock<std::shared_mutex> tilesGuard(mmapData->tilesMutex);
+        return mmapData->mmapLoadedTiles.find(packedGridPos) != mmapData->mmapLoadedTiles.end();
     }
 
     void MMapManager::loadAllMapTiles(std::string const& basePath, uint32 mapId)
     {
-        auto itr = loadedMMaps.find(mapId);
-        MANGOS_ASSERT(itr != loadedMMaps.end());
-        const auto& mmapData = itr->second;
+        std::shared_ptr<MMapData> mmapData;
+        {
+            std::shared_lock<std::shared_mutex> readGuard(m_mapsMutex);
+            auto itr = loadedMMaps.find(mapId);
+            MANGOS_ASSERT(itr != loadedMMaps.end());
+            mmapData = itr->second;
+        }
 
-        if (mmapData->fullLoaded)
+        std::unique_lock<std::shared_mutex> tilesGuard(mmapData->tilesMutex);
+        if (mmapData->fullLoaded.load(std::memory_order_acquire))
             return;
 
         for (const auto& entry : boost::filesystem::directory_iterator(basePath + "mmaps"))
@@ -188,20 +202,30 @@ namespace MMAP
                 uint32 x = (fileNameString[3] - '0') * 10 + (fileNameString[4] - '0');
                 uint32 y = (fileNameString[5] - '0') * 10 + (fileNameString[6] - '0');
                 uint32 packedGridPos = packTileID(x, y);
-                loadMapInternal(entry.path().string().c_str(), mmapData, packedGridPos, mapId, x, y); // yes using a temporary - wchar_t on windows
+                if (mmapData->mmapLoadedTiles.find(packedGridPos) == mmapData->mmapLoadedTiles.end())
+                    loadMapInternal(entry.path().string().c_str(), mmapData, packedGridPos, mapId, x, y); // yes using a temporary - wchar_t on windows
             }
         }
 
-        mmapData->fullLoaded = true;
+        mmapData->fullLoaded.store(true, std::memory_order_release);
     }
 
     bool MMapManager::loadMap(std::string const& basePath, uint32 mapId, int32 x, int32 y)
     {
-        // get this mmap data
-        auto itr = loadedMMaps.find(mapId);
-        MANGOS_ASSERT(itr != loadedMMaps.end()); // must not occur here as it would not be thread safe - only in loadMapData through loadMapInstance
+        std::shared_ptr<MMapData> mmapData;
+        {
+            std::shared_lock<std::shared_mutex> readGuard(m_mapsMutex);
+            auto itr = loadedMMaps.find(mapId);
+            MANGOS_ASSERT(itr != loadedMMaps.end()); // must not occur here as it would not be thread safe - only in loadMapData through loadMapInstance
+            mmapData = itr->second;
+        }
 
-        const auto& mmapData = itr->second;
+        if (mmapData->fullLoaded.load(std::memory_order_acquire))
+            return false;
+
+        std::unique_lock<std::shared_mutex> tilesGuard(mmapData->tilesMutex);
+        if (mmapData->fullLoaded.load(std::memory_order_acquire))
+            return false;
 
         // check if we already have this tile loaded
         uint32 packedGridPos = packTileID(x, y);
@@ -219,7 +243,7 @@ namespace MMAP
         return loadMapInternal(fileName.get(), mmapData, packedGridPos, mapId, x, y);
     }
 
-    bool MMapManager::loadMapInternal(const char* filePath, const std::unique_ptr<MMapData>& mmapData, uint32 packedGridPos, uint32 mapId, int32 x, int32 y)
+    bool MMapManager::loadMapInternal(const char* filePath, const std::shared_ptr<MMapData>& mmapData, uint32 packedGridPos, uint32 mapId, int32 x, int32 y)
     {
         FILE* file = fopen(filePath, "rb");
         if (!file)
@@ -289,9 +313,11 @@ namespace MMAP
 
     bool MMapManager::loadGameObject(std::string const& basePath, uint32 displayId)
     {
-        // we already have this map loaded?
-        if (m_loadedModels.find(displayId) != m_loadedModels.end())
-            return true;
+        {
+            std::shared_lock<std::shared_mutex> readGuard(m_modelsMutex);
+            if (m_loadedModels.find(displayId) != m_loadedModels.end())
+                return true;
+        }
 
         // load and init dtNavMesh - read parameters from file
         uint32 pathLen = basePath.length() + strlen(GO_FILE_NAME_FORMAT) + 1;
@@ -349,7 +375,14 @@ namespace MMAP
         DETAIL_LOG("MMAP:loadGameObject: Loaded file %s [size=%u]", fileName, fileHeader.size);
         delete[] fileName;
 
-        m_loadedModels.emplace(displayId, std::make_unique<MMapGOData>(mesh));
+        std::unique_lock<std::shared_mutex> writeGuard(m_modelsMutex);
+        if (m_loadedModels.find(displayId) != m_loadedModels.end())
+        {
+            dtFreeNavMesh(mesh);
+            return true;
+        }
+
+        m_loadedModels.emplace(displayId, std::make_shared<MMapGOData>(mesh));
         return true;
     }
 
@@ -358,49 +391,43 @@ namespace MMAP
         if (!loadMapData(basePath, mapId))
             return false;
 
-        auto& mmap = loadedMMaps[mapId];
-        auto [queryItr, inserted] = mmap->navMeshQueries.try_emplace(instanceId, nullptr);
-        if (!inserted)
-            return true;
-
-        // allocate mesh query
-        dtNavMeshQuery* query = dtAllocNavMeshQuery();
-        MANGOS_ASSERT(query);
-        if (dtStatusFailed(query->init(mmap->navMesh, 1024)))
-        {
-            dtFreeNavMeshQuery(query);
-            mmap->navMeshQueries.erase(queryItr);
-            ERROR_DB_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:GetNavMeshQuery: Failed to initialize dtNavMeshQuery for mapId %03u instanceId %u", mapId, instanceId);
-            return false;
-        }
-
-        DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:GetNavMeshQuery: created dtNavMeshQuery for mapId %03u instanceId %u", mapId, instanceId);
-        queryItr->second = query;
+        // Per-thread dtNavMeshQuery instances are allocated lazily on demand in GetNavMeshQuery.
         return true;
     }
 
     bool MMapManager::unloadMap(uint32 mapId, int32 x, int32 y)
     {
-        // check if we have this map loaded
-        if (loadedMMaps.find(mapId) == loadedMMaps.end())
+        std::shared_ptr<MMapData> mmapData;
         {
-            // file may not exist, therefore not loaded
-            DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:unloadMap: Asked to unload not loaded navmesh map. %03u%02i%02i.mmtile", mapId, x, y);
-            return false;
+            std::shared_lock<std::shared_mutex> readGuard(m_mapsMutex);
+            auto itr = loadedMMaps.find(mapId);
+            if (itr == loadedMMaps.end())
+            {
+                // file may not exist, therefore not loaded
+                DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:unloadMap: Asked to unload not loaded navmesh map. %03u%02i%02i.mmtile", mapId, x, y);
+                return false;
+            }
+            mmapData = itr->second;
         }
 
-        const auto& mmapData = loadedMMaps[mapId];
+        if (mmapData->fullLoaded.load(std::memory_order_acquire))
+            return false;
+
+        std::unique_lock<std::shared_mutex> tilesGuard(mmapData->tilesMutex);
+        if (mmapData->fullLoaded.load(std::memory_order_acquire))
+            return false;
 
         // check if we have this tile loaded
         uint32 packedGridPos = packTileID(x, y);
-        if (mmapData->mmapLoadedTiles.find(packedGridPos) == mmapData->mmapLoadedTiles.end())
+        auto tileItr = mmapData->mmapLoadedTiles.find(packedGridPos);
+        if (tileItr == mmapData->mmapLoadedTiles.end())
         {
             // file may not exist, therefore not loaded
             DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:unloadMap: Asked to unload not loaded navmesh tile. %03u%02i%02i.mmtile", mapId, x, y);
             return false;
         }
 
-        dtTileRef tileRef = mmapData->mmapLoadedTiles[packedGridPos];
+        dtTileRef tileRef = tileItr->second;
 
         // unload, and mark as non loaded
         dtStatus dtResult = mmapData->navMesh->removeTile(tileRef, nullptr, nullptr);
@@ -414,7 +441,7 @@ namespace MMAP
         }
         else
         {
-            mmapData->mmapLoadedTiles.erase(packedGridPos);
+            mmapData->mmapLoadedTiles.erase(tileItr);
             --loadedTiles;
             DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:unloadMap: Unloaded mmtile %03i[%02i,%02i] from %03i", mapId, x, y, mapId);
             return true;
@@ -425,7 +452,9 @@ namespace MMAP
 
     bool MMapManager::unloadMap(uint32 mapId)
     {
-        if (loadedMMaps.find(mapId) == loadedMMaps.end())
+        std::unique_lock<std::shared_mutex> writeGuard(m_mapsMutex);
+        auto itr = loadedMMaps.find(mapId);
+        if (itr == loadedMMaps.end())
         {
             // file may not exist, therefore not loaded
             DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:unloadMap: Asked to unload not loaded navmesh map %03u", mapId);
@@ -433,7 +462,8 @@ namespace MMAP
         }
 
         // unload all tiles from given map
-        const auto& mmapData = loadedMMaps[mapId];
+        const auto& mmapData = itr->second;
+        std::unique_lock<std::shared_mutex> tilesGuard(mmapData->tilesMutex);
         for (MMapTileSet::iterator i = mmapData->mmapLoadedTiles.begin(); i != mmapData->mmapLoadedTiles.end(); ++i)
         {
             uint32 x = (i->first >> 16);
@@ -448,96 +478,143 @@ namespace MMAP
             }
         }
 
-        loadedMMaps.erase(mapId);
+        loadedMMaps.erase(itr);
         DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:unloadMap: Unloaded %03i.mmap", mapId);
 
         return true;
     }
 
-    bool MMapManager::unloadMapInstance(uint32 mapId, uint32 instanceId)
+    bool MMapManager::unloadMapInstance(uint32 /*mapId*/, uint32 /*instanceId*/)
     {
-        // check if we have this map loaded
-        if (loadedMMaps.find(mapId) == loadedMMaps.end())
-        {
-            // file may not exist, therefore not loaded
-            DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:unloadMapInstance: Asked to unload not loaded navmesh map %03u", mapId);
-            return false;
-        }
-
-        const auto& mmapData = loadedMMaps[mapId];
-        if (mmapData->navMeshQueries.find(instanceId) == mmapData->navMeshQueries.end())
-        {
-            DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:unloadMapInstance: Asked to unload not loaded dtNavMeshQuery mapId %03u instanceId %u", mapId, instanceId);
-            return false;
-        }
-
-        dtNavMeshQuery* query = mmapData->navMeshQueries[instanceId];
-
-        dtFreeNavMeshQuery(query);
-        mmapData->navMeshQueries.erase(instanceId);
-        DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:unloadMapInstance: Unloaded mapId %03u instanceId %u", mapId, instanceId);
-
         return true;
     }
 
     dtNavMesh const* MMapManager::GetNavMesh(uint32 mapId)
     {
-        if (loadedMMaps.find(mapId) == loadedMMaps.end())
-            return nullptr;
-
-        return loadedMMaps[mapId]->navMesh;
-    }
-
-    dtNavMesh const* MMapManager::GetGONavMesh(uint32 mapId)
-    {
-        if (m_loadedModels.find(mapId) == m_loadedModels.end())
-            return nullptr;
-
-        return m_loadedModels[mapId]->navMesh;
-    }
-
-    dtNavMeshQuery const* MMapManager::GetNavMeshQuery(uint32 mapId, uint32 instanceId)
-    {
+        std::shared_lock<std::shared_mutex> readGuard(m_mapsMutex);
         auto itr = loadedMMaps.find(mapId);
         if (itr == loadedMMaps.end())
             return nullptr;
 
-        auto queryItr = itr->second->navMeshQueries.find(instanceId);
-        if (queryItr == itr->second->navMeshQueries.end())
+        return itr->second->navMesh;
+    }
+
+    dtNavMesh const* MMapManager::GetGONavMesh(uint32 mapId)
+    {
+        std::shared_lock<std::shared_mutex> readGuard(m_modelsMutex);
+        auto itr = m_loadedModels.find(mapId);
+        if (itr == m_loadedModels.end())
             return nullptr;
 
-        return queryItr->second;
+        return itr->second->navMesh;
+    }
+
+    namespace
+    {
+        struct ThreadMMapQueryCache
+        {
+            std::unordered_map<uint32, std::pair<std::weak_ptr<MMapData>, dtNavMeshQuery*>> queries;
+
+            ~ThreadMMapQueryCache()
+            {
+                for (auto& entry : queries)
+                {
+                    if (entry.second.second)
+                        dtFreeNavMeshQuery(entry.second.second);
+                }
+            }
+        };
+
+        struct ThreadGOQueryCache
+        {
+            std::unordered_map<uint32, std::pair<std::weak_ptr<MMapGOData>, dtNavMeshQuery*>> queries;
+
+            ~ThreadGOQueryCache()
+            {
+                for (auto& entry : queries)
+                {
+                    if (entry.second.second)
+                        dtFreeNavMeshQuery(entry.second.second);
+                }
+            }
+        };
+    }
+
+    dtNavMeshQuery const* MMapManager::GetNavMeshQuery(uint32 mapId, uint32 /*instanceId*/)
+    {
+        std::shared_ptr<MMapData> mmapData;
+        {
+            std::shared_lock<std::shared_mutex> readGuard(m_mapsMutex);
+            auto itr = loadedMMaps.find(mapId);
+            if (itr == loadedMMaps.end())
+                return nullptr;
+            mmapData = itr->second;
+        }
+
+        if (!mmapData || !mmapData->navMesh)
+            return nullptr;
+
+        thread_local ThreadMMapQueryCache tlsCache;
+        auto& entry = tlsCache.queries[mapId];
+        if (entry.second && entry.first.lock().get() == mmapData.get())
+            return entry.second;
+
+        if (entry.second)
+        {
+            dtFreeNavMeshQuery(entry.second);
+            entry.second = nullptr;
+        }
+
+        dtNavMeshQuery* query = dtAllocNavMeshQuery();
+        MANGOS_ASSERT(query);
+        if (dtStatusFailed(query->init(mmapData->navMesh, 2048)))
+        {
+            dtFreeNavMeshQuery(query);
+            ERROR_DB_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:GetNavMeshQuery: Failed to initialize TLS dtNavMeshQuery for mapId %03u", mapId);
+            return nullptr;
+        }
+
+        entry.first = mmapData;
+        entry.second = query;
+        return query;
     }
 
     dtNavMeshQuery const* MMapManager::GetModelNavMeshQuery(uint32 displayId)
     {
-        if (m_loadedModels.find(displayId) == m_loadedModels.end())
-            return nullptr;
-
-        auto threadId = std::this_thread::get_id();
-        const auto& mmapGOData = m_loadedModels[displayId];
-        if (mmapGOData->navMeshGOQueries.find(threadId) == mmapGOData->navMeshGOQueries.end())
+        std::shared_ptr<MMapGOData> mmapGOData;
         {
-            std::lock_guard<std::mutex> guard(m_modelsMutex);
-            if (mmapGOData->navMeshGOQueries.find(threadId) == mmapGOData->navMeshGOQueries.end())
-            {
-                // allocate mesh query
-                std::stringstream ss;
-                ss << threadId;
-                dtNavMeshQuery* query = dtAllocNavMeshQuery();
-                MANGOS_ASSERT(query);
-                if (dtStatusFailed(query->init(mmapGOData->navMesh, 2048)))
-                {
-                    dtFreeNavMeshQuery(query);
-                    sLog.outError("MMAP:GetModelNavMeshQuery: Failed to initialize dtNavMeshQuery for displayid %03u tid %s", displayId, ss.str().data());
-                    return nullptr;
-                }
-
-                DETAIL_LOG("MMAP:GetModelNavMeshQuery: created dtNavMeshQuery for displayid %03u tid %s", displayId, ss.str().data());
-                mmapGOData->navMeshGOQueries.insert(std::pair<std::thread::id, dtNavMeshQuery*>(threadId, query));
-            }
+            std::shared_lock<std::shared_mutex> readGuard(m_modelsMutex);
+            auto itr = m_loadedModels.find(displayId);
+            if (itr == m_loadedModels.end())
+                return nullptr;
+            mmapGOData = itr->second;
         }
 
-        return mmapGOData->navMeshGOQueries[threadId];
+        if (!mmapGOData || !mmapGOData->navMesh)
+            return nullptr;
+
+        thread_local ThreadGOQueryCache tlsCache;
+        auto& entry = tlsCache.queries[displayId];
+        if (entry.second && entry.first.lock().get() == mmapGOData.get())
+            return entry.second;
+
+        if (entry.second)
+        {
+            dtFreeNavMeshQuery(entry.second);
+            entry.second = nullptr;
+        }
+
+        dtNavMeshQuery* query = dtAllocNavMeshQuery();
+        MANGOS_ASSERT(query);
+        if (dtStatusFailed(query->init(mmapGOData->navMesh, 2048)))
+        {
+            dtFreeNavMeshQuery(query);
+            sLog.outError("MMAP:GetModelNavMeshQuery: Failed to initialize TLS dtNavMeshQuery for displayid %03u", displayId);
+            return nullptr;
+        }
+
+        entry.first = mmapGOData;
+        entry.second = query;
+        return query;
     }
 }

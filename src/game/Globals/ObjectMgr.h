@@ -35,6 +35,7 @@
 #include "Maps/SpawnGroupDefines.h"
 #include "Util/UniqueTrackablePtr.h"
 
+#include <atomic>
 #include <map>
 #include <climits>
 #include <memory>
@@ -444,15 +445,15 @@ class IdGenerator
         explicit IdGenerator(char const* _name) : m_name(_name), m_nextGuid(1) {}
 
     public:                                                 // modifiers
-        void Set(T val) { m_nextGuid = val; }
+        void Set(T val) { m_nextGuid.store(val, std::memory_order_relaxed); }
         T Generate();
 
     public:                                                 // accessors
-        T GetNextAfterMaxUsed() const { return m_nextGuid; }
+        T GetNextAfterMaxUsed() const { return m_nextGuid.load(std::memory_order_relaxed); }
 
     private:                                                // fields
         char const* m_name;
-        T m_nextGuid;
+        std::atomic<T> m_nextGuid;
 };
 
 struct CreatureImmunity

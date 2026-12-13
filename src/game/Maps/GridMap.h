@@ -28,6 +28,7 @@
 
 #include <atomic>
 #include <mutex>
+#include <shared_mutex>
 
 class Creature;
 class Unit;
@@ -81,7 +82,7 @@ class GridMap
         float* m_liquid_map;
 
         // For fast check
-        bool m_fullyLoaded;
+        std::atomic<bool> m_fullyLoaded;
         bool m_hasTerrain;
 
         bool loadAreaData(FILE* in, uint32 offset, uint32 size);
@@ -106,8 +107,8 @@ class GridMap
 
         bool loadData(char const* filename);
         void unloadData();
-        bool IsFullyLoaded() const { return m_fullyLoaded; }
-        void SetFullyLoaded() { m_fullyLoaded = true; }
+        bool IsFullyLoaded() const { return m_fullyLoaded.load(std::memory_order_acquire); }
+        void SetFullyLoaded() { m_fullyLoaded.store(true, std::memory_order_release); }
         // false without .map file, or when holes remove the whole terrain of the grid
         bool HasTerrain() const { return m_hasTerrain; }
 
@@ -200,8 +201,8 @@ class TerrainInfo : public Referencable<std::atomic_long>
 
         const uint32 m_mapId;
 
-        GridMap* m_GridMaps[MAX_NUMBER_OF_GRIDS][MAX_NUMBER_OF_GRIDS];
-        bool m_GridMapsLoadAttempted[MAX_NUMBER_OF_GRIDS][MAX_NUMBER_OF_GRIDS];
+        std::atomic<GridMap*> m_GridMaps[MAX_NUMBER_OF_GRIDS][MAX_NUMBER_OF_GRIDS];
+        std::atomic<bool> m_GridMapsLoadAttempted[MAX_NUMBER_OF_GRIDS][MAX_NUMBER_OF_GRIDS];
         int16 m_GridRef[MAX_NUMBER_OF_GRIDS][MAX_NUMBER_OF_GRIDS];
 
         // global garbage collection timer
@@ -250,6 +251,8 @@ class TerrainManager : public MaNGOS::Singleton<TerrainManager, MaNGOS::ClassLev
         static uint32 GetZoneIdByAreaFlag(uint16 areaflag, uint32 map_id);
         static void GetZoneAndAreaIdByAreaFlag(uint32& zoneid, uint32& areaid, uint16 areaflag, uint32 map_id);
 
+        std::shared_mutex& GetCleanupLock() { return m_cleanupMutex; }
+
     private:
         TerrainManager();
         ~TerrainManager();
@@ -259,6 +262,7 @@ class TerrainManager : public MaNGOS::Singleton<TerrainManager, MaNGOS::ClassLev
 
         typedef MaNGOS::ClassLevelLockable<TerrainManager, std::mutex>::Lock Guard;
         TerrainDataMap i_TerrainMap;
+        mutable std::shared_mutex m_cleanupMutex;
 };
 
 #define sTerrainMgr TerrainManager::Instance()

@@ -25,6 +25,7 @@
 #include "MotionGenerators/MovementGenerator.h"
 #include "Entities/Object.h"
 #include "Platform/Define.h"
+#include <chrono>
 
 class Worker
 {
@@ -49,7 +50,10 @@ class MapUpdateWorker : public Worker
 
         void execute() override
         {
+            const auto start = std::chrono::steady_clock::now();
             m_map.Update(m_diff);
+            const auto ms = static_cast<uint32>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+            m_map.SetLastUpdateDurationMs(ms);
             GetWorker().update_finished();
         }
 

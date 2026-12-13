@@ -21,6 +21,7 @@
 
 #include "BIH.h"
 
+#include <shared_mutex>
 #include <unordered_map>
 
 namespace VMAP
@@ -62,6 +63,7 @@ namespace VMAP
             // stores <tree_index, reference_count> to invalidate tree values, unload map, and to be able to report errors
             loadedSpawnMap iLoadedSpawns;
             std::string iBasePath;
+            mutable std::shared_mutex m_treeMutex;
 
         private:
             bool getIntersectionTime(const G3D::Ray& pRay, float& pMaxDist, bool pStopAtFirstHit = false, bool ignoreM2Model = false) const;
@@ -89,6 +91,7 @@ namespace VMAP
                 if (!iIsTiled)
                     return true;
 
+                std::shared_lock<std::shared_mutex> lock(m_treeMutex);
                 auto itr = iLoadedTiles.find(packTileID(x, y));
                 if (itr == iLoadedTiles.end())
                     return false;
@@ -96,7 +99,11 @@ namespace VMAP
             }
             void UnloadMapTile(uint32 tileX, uint32 tileY, VMapManager2* vm);
             bool isTiled() const { return iIsTiled; }
-            uint32 numLoadedTiles() const { return iLoadedTiles.size(); }
+            uint32 numLoadedTiles() const
+            {
+                std::shared_lock<std::shared_mutex> lock(m_treeMutex);
+                return iLoadedTiles.size();
+            }
 
 #ifdef MMAP_GENERATOR
         public:

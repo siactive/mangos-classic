@@ -42,6 +42,7 @@
 #include "Util/UniqueTrackablePtr.h"
 #include "World/WorldStateVariableManager.h"
 
+#include <atomic>
 #include <bitset>
 #include <functional>
 #include <list>
@@ -391,8 +392,10 @@ class Map : public GridRefManager<NGridType>
 
         virtual BattleGround* GetBG() const { return nullptr; }
 
-        // debug
-        std::set<ObjectGuid> m_objRemoveList; // this will eventually eat up too much memory - only used for debugging VisibleNotifier::Notify() customlog leak
+        uint32 GetLastUpdateDurationMs() const { return m_lastUpdateDurationMs.load(std::memory_order_relaxed); }
+        void SetLastUpdateDurationMs(uint32 ms) { m_lastUpdateDurationMs.store(ms, std::memory_order_relaxed); }
+
+        bool IsReadOnlySenseActive() const noexcept { return m_readOnlySenseActive.load(std::memory_order_acquire); }
 
 #ifdef ENABLE_PLAYERBOTS
         bool HasRealPlayers() { return hasRealPlayers; }
@@ -556,7 +559,15 @@ class Map : public GridRefManager<NGridType>
 
         WorldStateVariableManager m_variableManager;
 
+        std::atomic<uint32> m_lastUpdateDurationMs{ 0 };
+        std::atomic<bool> m_readOnlySenseActive{ false };
+
 #ifdef ENABLE_PLAYERBOTS
+        struct SenseWorkUnit
+        {
+            uint32 offset;
+            uint32 count;
+        };
         void CollectPendingBotRespawns(uint32 t_diff, WorldObjectUnSet& objToUpdate);
         void UpdateRemoteBotCombatUnits(uint32 t_diff, WorldObjectUnSet const& objToUpdate);
         std::vector<uint32> m_activeZones;
@@ -567,6 +578,8 @@ class Map : public GridRefManager<NGridType>
         uint32 m_botRespawnSweepTimer;
         GuidSet m_activeBotCombatUnits;
         uint32 m_botCombatSweepTimer;
+        std::vector<uint32> m_senseJobOrder;
+        std::vector<SenseWorkUnit> m_senseWorkUnits;
 #endif
 };
 
@@ -646,6 +659,14 @@ Map::Visit(const Cell& cell, TypeContainerVisitor<T, CONTAINER>& visitor)
     const uint32 y = cell.GridY();
     const uint32 cell_x = cell.CellX();
     const uint32 cell_y = cell.CellY();
+
+    if (IsReadOnlySenseActive())
+    {
+        if (!loaded(GridPair(x, y)))
+            return;
+        getNGrid(x, y)->Visit(cell_x, cell_y, visitor);
+        return;
+    }
 
     if (!cell.NoCreate() || loaded(GridPair(x, y)))
     {

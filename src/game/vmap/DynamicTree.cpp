@@ -23,6 +23,10 @@
 #include "RegularGrid.h"
 #include "GameObjectModel.h"
 
+#include <atomic>
+#include <mutex>
+#include <shared_mutex>
+
 template<> struct HashTrait< GameObjectModel>
 {
     static size_t hashCode(const GameObjectModel& g) { return (size_t)(void*)&g; }
@@ -65,38 +69,47 @@ struct DynTreeImpl : public ParentTree/*, public Intersectable*/
 
     void insert(const Model& mdl)
     {
+        std::unique_lock<std::shared_mutex> lock(m_treeLock);
         base::insert(mdl);
-        ++unbalanced_times;
+        unbalanced_times.fetch_add(1, std::memory_order_relaxed);
     }
 
     void remove(const Model& mdl)
     {
+        std::unique_lock<std::shared_mutex> lock(m_treeLock);
         base::remove(mdl);
-        ++unbalanced_times;
+        unbalanced_times.fetch_add(1, std::memory_order_relaxed);
     }
 
     void balance()
     {
+        std::unique_lock<std::shared_mutex> lock(m_treeLock);
+        balanceUnlocked();
+    }
+
+    void balanceUnlocked()
+    {
         base::balance();
-        unbalanced_times = 0;
+        unbalanced_times.store(0, std::memory_order_release);
     }
 
     void update(uint32 difftime)
     {
+        std::unique_lock<std::shared_mutex> lock(m_treeLock);
         if (!size())
             return;
 
         rebalance_timer.Update(difftime);
-        if (rebalance_timer.Passed())
+        if (unbalanced_times.load(std::memory_order_acquire) > 0)
         {
             rebalance_timer.Reset(CHECK_TREE_PERIOD);
-            if (unbalanced_times > 0)
-                balance();
+            balanceUnlocked();
         }
     }
 
     ShortTimeTracker rebalance_timer;
-    int unbalanced_times;
+    std::atomic<int> unbalanced_times;
+    mutable std::shared_mutex m_treeLock;
 };
 
 DynamicMapTree::DynamicMapTree() : impl(*new DynTreeImpl())
@@ -120,6 +133,7 @@ void DynamicMapTree::remove(const GameObjectModel& mdl)
 
 bool DynamicMapTree::contains(const GameObjectModel& mdl) const
 {
+    std::shared_lock<std::shared_mutex> lock(impl.m_treeLock);
     return impl.contains(mdl);
 }
 
@@ -130,6 +144,7 @@ void DynamicMapTree::balance()
 
 int DynamicMapTree::size() const
 {
+    std::shared_lock<std::shared_mutex> lock(impl.m_treeLock);
     return impl.size();
 }
 
@@ -181,7 +196,29 @@ bool DynamicMapTree::getIntersectionTime(const G3D::Ray& ray, const Vector3& end
 {
     float distance = pMaxDist;
     DynamicTreeIntersectionCallback callback;
-    impl.intersectRay(ray, callback, distance, endPos, false);
+    if (impl.unbalanced_times.load(std::memory_order_acquire) > 0)
+    {
+        std::unique_lock<std::shared_mutex> lock(impl.m_treeLock);
+        if (impl.unbalanced_times.load(std::memory_order_relaxed) > 0)
+            impl.balanceUnlocked();
+        impl.intersectRay(ray, callback, distance, endPos, false);
+    }
+    else
+    {
+        std::shared_lock<std::shared_mutex> lock(impl.m_treeLock);
+        if (impl.unbalanced_times.load(std::memory_order_acquire) > 0)
+        {
+            lock.unlock();
+            std::unique_lock<std::shared_mutex> ulock(impl.m_treeLock);
+            if (impl.unbalanced_times.load(std::memory_order_relaxed) > 0)
+                impl.balanceUnlocked();
+            impl.intersectRay(ray, callback, distance, endPos, false);
+        }
+        else
+        {
+            impl.intersectRay(ray, callback, distance, endPos, false);
+        }
+    }
     if (callback.didHit())
         pMaxDist = distance;
     return callback.didHit();
@@ -259,7 +296,29 @@ bool DynamicMapTree::isInLineOfSight(float x1, float y1, float z1, float x2, flo
 
     G3D::Ray r(v1, (v2 - v1) / maxDist);
     DynamicTreeIntersectionCallback callback;
-    impl.intersectRay(r, callback, maxDist, v2, ignoreM2Model);
+    if (impl.unbalanced_times.load(std::memory_order_acquire) > 0)
+    {
+        std::unique_lock<std::shared_mutex> lock(impl.m_treeLock);
+        if (impl.unbalanced_times.load(std::memory_order_relaxed) > 0)
+            impl.balanceUnlocked();
+        impl.intersectRay(r, callback, maxDist, v2, ignoreM2Model);
+    }
+    else
+    {
+        std::shared_lock<std::shared_mutex> lock(impl.m_treeLock);
+        if (impl.unbalanced_times.load(std::memory_order_acquire) > 0)
+        {
+            lock.unlock();
+            std::unique_lock<std::shared_mutex> ulock(impl.m_treeLock);
+            if (impl.unbalanced_times.load(std::memory_order_relaxed) > 0)
+                impl.balanceUnlocked();
+            impl.intersectRay(r, callback, maxDist, v2, ignoreM2Model);
+        }
+        else
+        {
+            impl.intersectRay(r, callback, maxDist, v2, ignoreM2Model);
+        }
+    }
 
     return !callback.did_hit;
 }
@@ -269,7 +328,29 @@ float DynamicMapTree::getHeight(float x, float y, float z, float maxSearchDist) 
     Vector3 v(x, y, z);
     G3D::Ray r(v, Vector3(0, 0, -1));
     DynamicTreeIntersectionCallback callback;
-    impl.intersectZAllignedRay(r, callback, maxSearchDist);
+    if (impl.unbalanced_times.load(std::memory_order_acquire) > 0)
+    {
+        std::unique_lock<std::shared_mutex> lock(impl.m_treeLock);
+        if (impl.unbalanced_times.load(std::memory_order_relaxed) > 0)
+            impl.balanceUnlocked();
+        impl.intersectZAllignedRay(r, callback, maxSearchDist);
+    }
+    else
+    {
+        std::shared_lock<std::shared_mutex> lock(impl.m_treeLock);
+        if (impl.unbalanced_times.load(std::memory_order_acquire) > 0)
+        {
+            lock.unlock();
+            std::unique_lock<std::shared_mutex> ulock(impl.m_treeLock);
+            if (impl.unbalanced_times.load(std::memory_order_relaxed) > 0)
+                impl.balanceUnlocked();
+            impl.intersectZAllignedRay(r, callback, maxSearchDist);
+        }
+        else
+        {
+            impl.intersectZAllignedRay(r, callback, maxSearchDist);
+        }
+    }
 
     if (callback.didHit())
         return v.z - maxSearchDist;

@@ -47,6 +47,7 @@
 #include "Spells/Scripts/SpellScript.h"
 #include "Entities/ObjectGuid.h"
 #include "Spells/SpellStacking.h"
+#include "Maps/BotSenseState.h"
 
 #ifdef ENABLE_PLAYERBOTS
 #include "playerbot/PlayerbotAI.h"
@@ -5399,13 +5400,15 @@ SpellCastResult Spell::CheckCast(bool strict)
 
                 if (gmmode && !ChatHandler(plrCaster).FindCommand("npc tame"))
                 {
-                    plrCaster->SendPetTameFailure(PETTAME_UNKNOWNERROR);
+                    if (!ai::IsInParallelBotSense())
+                        plrCaster->SendPetTameFailure(PETTAME_UNKNOWNERROR);
                     return SPELL_FAILED_DONT_REPORT;
                 }
 
                 if (plrCaster->getClass() != CLASS_HUNTER && !gmmode)
                 {
-                    plrCaster->SendPetTameFailure(PETTAME_UNITSCANTTAME);
+                    if (!ai::IsInParallelBotSense())
+                        plrCaster->SendPetTameFailure(PETTAME_UNITSCANTTAME);
                     return SPELL_FAILED_DONT_REPORT;
                 }
 
@@ -5413,25 +5416,29 @@ SpellCastResult Spell::CheckCast(bool strict)
 
                 if (target->IsPet() || target->HasCharmer())
                 {
-                    plrCaster->SendPetTameFailure(PETTAME_CREATUREALREADYOWNED);
+                    if (!ai::IsInParallelBotSense())
+                        plrCaster->SendPetTameFailure(PETTAME_CREATUREALREADYOWNED);
                     return SPELL_FAILED_DONT_REPORT;
                 }
 
                 if (target->GetLevel() > plrCaster->GetLevel() && !gmmode)
                 {
-                    plrCaster->SendPetTameFailure(PETTAME_TOOHIGHLEVEL);
+                    if (!ai::IsInParallelBotSense())
+                        plrCaster->SendPetTameFailure(PETTAME_TOOHIGHLEVEL);
                     return SPELL_FAILED_DONT_REPORT;
                 }
 
                 if (!target->GetCreatureInfo()->isTameable())
                 {
-                    plrCaster->SendPetTameFailure(PETTAME_NOTTAMEABLE);
+                    if (!ai::IsInParallelBotSense())
+                        plrCaster->SendPetTameFailure(PETTAME_NOTTAMEABLE);
                     return SPELL_FAILED_DONT_REPORT;
                 }
 
                 if (plrCaster->GetPetGuid() || plrCaster->HasCharm())
                 {
-                    plrCaster->SendPetTameFailure(PETTAME_ANOTHERSUMMONACTIVE);
+                    if (!ai::IsInParallelBotSense())
+                        plrCaster->SendPetTameFailure(PETTAME_ANOTHERSUMMONACTIVE);
                     return SPELL_FAILED_DONT_REPORT;
                 }
 
@@ -5672,6 +5679,9 @@ SpellCastResult Spell::CheckCast(bool strict)
                 Creature* pet = m_caster->GetPet();
                 if (!pet)
                 {
+                    if (ai::IsInParallelBotSense())
+                        return SPELL_FAILED_DONT_REPORT;
+
                     SpellCastResult result = Pet::TryLoadFromDB(m_caster);
                     if (result == SPELL_FAILED_NO_PET)
                         return SPELL_FAILED_NO_PET;
@@ -5721,12 +5731,16 @@ SpellCastResult Spell::CheckCast(bool strict)
                     {
                         if (!pet->IsAlive())
                         {
-                            ((Player*)m_caster)->SendPetTameFailure(PETTAME_DEAD);
+                            if (!ai::IsInParallelBotSense())
+                                ((Player*)m_caster)->SendPetTameFailure(PETTAME_DEAD);
                             return SPELL_FAILED_DONT_REPORT;
                         }
                         else if (!m_spellInfo->HasAttribute(SPELL_ATTR_EX_DISMISS_PET_FIRST))
                             return SPELL_FAILED_ALREADY_HAVE_SUMMON;
                     }
+                    if (ai::IsInParallelBotSense())
+                        return SPELL_FAILED_DONT_REPORT;
+
                     SpellCastResult result = Pet::TryLoadFromDB(m_caster);
                     if (result == SPELL_FAILED_TARGETS_DEAD)
                     {
@@ -6023,7 +6037,8 @@ SpellCastResult Spell::CheckCast(bool strict)
             if (!my_trade->IsInAcceptProcess())
             {
                 // Spell will be casted at completing the trade. Silently ignore at this place
-                my_trade->SetSpell(m_spellInfo->Id, GetCastItem());
+                if (!ai::IsInParallelBotSense())
+                    my_trade->SetSpell(m_spellInfo->Id, GetCastItem());
                 return SPELL_FAILED_DONT_REPORT;
             }
         }
@@ -6036,9 +6051,13 @@ SpellCastResult Spell::CheckCast(bool strict)
         Player* player = static_cast<Player*>(m_caster);
         if (player->GetPetGuid() || player->HasCharm())
         {
-            player->SendPetTameFailure(PETTAME_ANOTHERSUMMONACTIVE);
+            if (!ai::IsInParallelBotSense())
+                player->SendPetTameFailure(PETTAME_ANOTHERSUMMONACTIVE);
             return SPELL_FAILED_DONT_REPORT;
         }
+        if (ai::IsInParallelBotSense())
+            return SPELL_FAILED_DONT_REPORT;
+
         SpellCastResult result = Pet::TryLoadFromDB(player);
         if (result == SPELL_FAILED_TARGETS_DEAD || result == SPELL_CAST_OK)
         {

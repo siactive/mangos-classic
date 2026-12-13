@@ -25,6 +25,7 @@
 
 #include <unordered_map>
 #include <mutex>
+#include <shared_mutex>
 
 //===========================================================
 
@@ -66,7 +67,7 @@ namespace VMAP
     class VMapManager2 : public IVMapManager
     {
         private:
-            std::mutex m_vmStaticMapMutex;
+            mutable std::shared_mutex m_vmStaticMapMutex;
             std::mutex m_vmModelMutex;
 
             bool m_thread_safe_environment;

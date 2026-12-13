@@ -47,10 +47,14 @@
  #include "Metric/Metric.h"
 #endif
 
+#include <algorithm>
 #include <time.h>
 
 #ifdef ENABLE_PLAYERBOTS
+#include "Maps/BotSenseState.h"
 #include "playerbot/playerbot.h"
+#include "playerbot/BotSenseTaskPool.h"
+#include "playerbot/MapTickProfiler.h"
 #endif
 
 Map::~Map()
@@ -398,6 +402,8 @@ void Map::DeleteFromWorld(Player* pl)
 
 void Map::EnsureGridCreated(const GridPair& p)
 {
+    MANGOS_ASSERT(!IsReadOnlySenseActive());
+
     if (!getNGrid(p.x_coord, p.y_coord))
     {
         setNGrid(new NGridType(p.x_coord * MAX_NUMBER_OF_GRIDS + p.y_coord, p.x_coord, p.y_coord, i_gridExpiry, sWorld.getConfig(CONFIG_BOOL_GRID_UNLOAD)),
@@ -515,6 +521,8 @@ void Map::CreatePlayerOnClient(Player* player)
 
 bool Map::Add(Player* player)
 {
+    MANGOS_ASSERT(!IsReadOnlySenseActive());
+
     player->GetMapRef().link(this, player);
     player->SetMap(this);
 
@@ -768,6 +776,14 @@ void Map::VisitNearbyCellsOf(WorldObject* obj, TypeContainerVisitor<MaNGOS::Obje
 
 void Map::Update(const uint32& t_diff)
 {
+#ifdef ENABLE_PLAYERBOTS
+    MapProf::ContinentStats* const mapProf = (i_InstanceId == 0) ? MapProf::GetContinentStats(i_id) : nullptr;
+    MapProf::ActiveScope mapProfScope(mapProf);
+    const MapProf::TimePoint mpT0 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (mapProf && !mapProf->initialized)
+        mapProf->ResetWindow(mpT0);
+#endif
+
     m_clientUpdateTimer += t_diff;
     if (IsUpdateObjectTick())
         ++m_clientUpdateTick;
@@ -810,6 +826,11 @@ void Map::Update(const uint32& t_diff)
     // the player iterator is stored in the map object
     // to make sure calls to Map::Remove don't invalidate it
     {
+#ifdef ENABLE_PLAYERBOTS
+        const MapProf::TimePoint mpT1 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+        if (mapProf)
+            mapProf->preSetupUs += MapProf::ElapsedUs(mpT0, mpT1);
+#endif
 #ifdef BUILD_METRICS
         uint32 updatedSessions = 0;
         metric::duration<std::chrono::milliseconds> sessions_meas("map.update.session", {
@@ -834,7 +855,14 @@ void Map::Update(const uint32& t_diff)
 #ifdef BUILD_METRICS
         sessions_meas.add_field("count", std::to_string(static_cast<int32>(updatedSessions)));
 #endif
+#ifdef ENABLE_PLAYERBOTS
+        if (mapProf)
+            mapProf->sessionsUs += MapProf::ElapsedUs(mpT1, MapProf::Clock::now());
+#endif
     }
+#ifdef ENABLE_PLAYERBOTS
+    const MapProf::TimePoint mpT2 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+#endif
 
 #ifdef ENABLE_PLAYERBOTS
     // Calculate the active zones every 10 seconds (An active zone is a zone where one or more real players are)
@@ -911,100 +939,387 @@ void Map::Update(const uint32& t_diff)
 #endif
 
     /// update players at tick
-    for (m_mapRefIter = m_mapRefManager.begin(); m_mapRefIter != m_mapRefManager.end(); ++m_mapRefIter)
-    {
-        Player* plr = m_mapRefIter->getSource();
-        if (plr && plr->IsInWorld())
-        {
 #ifdef ENABLE_PLAYERBOTS
-            // Determine if the individual bot should update
-            bool shouldUpdateBot = shouldUpdateBots;
+    const MapProf::TimePoint mpT3 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (mapProf)
+        mapProf->preSetupUs += MapProf::ElapsedUs(mpT2, mpT3);
+    uint64_t tickPlrUpdUs = 0;
+    uint64_t tickPlrAIUs = 0;
+    uint64_t tickPlayers = 0;
+#endif
+#ifdef ENABLE_PLAYERBOTS
+    const bool useParallelSense = IsContinent() && sBotSensePool.IsRunning();
+    if (useParallelSense)
+    {
+        // Phase 1 (Serial): update all players (movement, spells, combat, deaths, teleports)
+        for (m_mapRefIter = m_mapRefManager.begin(); m_mapRefIter != m_mapRefManager.end(); ++m_mapRefIter)
+        {
+            Player* plr = m_mapRefIter->getSource();
+            if (plr && plr->IsInWorld())
+            {
+                ++tickPlayers;
+                // Determine if the individual bot should update
+                bool shouldUpdateBot = shouldUpdateBots;
 
-            // Real players should update always (it will update alt bots)
-            if (!plr->GetPlayerbotAI() || plr->GetPlayerbotAI()->IsRealPlayer())
-            {
-                shouldUpdateBot = true;
-                hasRealPlayers = true;
-            }
-            else
-            {
-                // If there are real players in the map, check if the bot is on a zone with players
-                if (hadRealPlayers)
+                // Real players should update always (it will update alt bots)
+                if (!plr->GetPlayerbotAI() || plr->GetPlayerbotAI()->IsRealPlayer())
                 {
-                    if (!IsContinent())
+                    shouldUpdateBot = true;
+                    hasRealPlayers = true;
+                }
+                else
+                {
+                    // If there are real players in the map, check if the bot is on a zone with players
+                    if (hadRealPlayers)
                     {
-                        shouldUpdateBot = true;
-                    }
-                    else if (HasActiveZone(plr->GetZoneId()))
-                    {
-                        if (activeRangeSq > 0.0f && !realPlayerCoords.empty())
+                        if (!IsContinent())
                         {
-                            float const bx = plr->GetPositionX();
-                            float const by = plr->GetPositionY();
-                            for (auto const& [rx, ry] : realPlayerCoords)
+                            shouldUpdateBot = true;
+                        }
+                        else if (HasActiveZone(plr->GetZoneId()))
+                        {
+                            if (activeRangeSq > 0.0f && !realPlayerCoords.empty())
                             {
-                                float const dx = bx - rx;
-                                float const dy = by - ry;
-                                if ((dx * dx + dy * dy) <= activeRangeSq)
+                                float const bx = plr->GetPositionX();
+                                float const by = plr->GetPositionY();
+                                for (auto const& [rx, ry] : realPlayerCoords)
                                 {
-                                    shouldUpdateBot = true;
-                                    break;
+                                    float const dx = bx - rx;
+                                    float const dy = by - ry;
+                                    if ((dx * dx + dy * dy) <= activeRangeSq)
+                                    {
+                                        shouldUpdateBot = true;
+                                        break;
+                                    }
                                 }
+                            }
+                            else
+                            {
+                                shouldUpdateBot = true;
                             }
                         }
                         else
                         {
+                            shouldUpdateBot = false;
+                        }
+                    }
+
+                    // Check for edge case reasons to force update the bot
+                    if (!shouldUpdateBot)
+                    {
+                        // Force bots to be active if:
+                        // - The bot is playing with a real player
+                        // - The bot is in a battleground
+                        // - The bot is in combat
+                        if ((plr->GetPlayerbotAI() && plr->GetPlayerbotAI()->HasRealPlayerMaster()) ||
+                            plr->InBattleGroundQueue() || plr->InBattleGround() ||
+                            plr->IsInCombat())
+                        {
                             shouldUpdateBot = true;
                         }
                     }
-                    else
-                    {
-                        shouldUpdateBot = false;
-                    }
                 }
 
-                // Check for edge case reasons to force update the bot
-                if (!shouldUpdateBot)
+                // Save the active characters for later logs
+                if (shouldUpdateBot)
                 {
-                    // Force bots to be active if:
-                    // - The bot is playing with a real player
-                    // - The bot is in a battleground
-                    // - The bot is in combat
-                    if ((plr->GetPlayerbotAI() && plr->GetPlayerbotAI()->HasRealPlayerMaster()) ||
-                        plr->InBattleGroundQueue() || plr->InBattleGround() ||
-                        plr->IsInCombat())
+                    activePlayers++;
+                }
+
+                const MapProf::TimePoint pu0 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+                plr->Update(t_diff);
+                const MapProf::TimePoint pu1 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+                if (mapProf)
+                    tickPlrUpdUs += MapProf::ElapsedUs(pu0, pu1);
+            }
+        }
+
+        // Phase 2 (Serial Pre-Sense & Grid Guard), Phase 3 (Parallel Sense), Phase 4 (Serial Apply)
+        const MapProf::TimePoint preT0 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+        MapProf::TimePoint wallT0{};
+        MapProf::TimePoint applyT0{};
+        uint64_t senseJobCount = 0;
+
+        {
+            std::vector<BotSenseJob> jobs;
+            jobs.reserve(m_mapRefManager.getSize());
+
+            for (m_mapRefIter = m_mapRefManager.begin(); m_mapRefIter != m_mapRefManager.end(); ++m_mapRefIter)
+            {
+                Player* plr = m_mapRefIter->getSource();
+                if (!plr || !plr->IsInWorld() || plr->GetMap() != this)
+                    continue;
+
+                if (plr->GetDeathState() == JUST_DIED)
+                {
+                    plr->KillPlayer();
+                    if (!plr->IsInWorld() || plr->GetMap() != this)
+                        continue;
+                }
+
+                // Ensure bot standing grids are loaded before parallel read-only sense
+                if (!plr->isRealPlayer() && plr->IsPositionValid())
+                {
+                    CellPair center = MaNGOS::ComputeCellPair(plr->GetPositionX(), plr->GetPositionY()).normalize();
+                    Cell cell(center);
+                    const uint32 x = cell.GridX();
+                    const uint32 y = cell.GridY();
+                    if (!loaded(GridPair(x, y)))
+                        EnsureGridLoaded(cell);
+                }
+
+                if (PlayerbotMgr* mgr = plr->GetPlayerbotMgr())
+                    mgr->UpdateAI(t_diff);
+
+                if (PlayerbotAI* botAi = plr->GetPlayerbotAI())
+                {
+                    BotSenseJob job;
+                    job.bot = plr;
+                    job.ai = botAi;
+                    job.elapsed = t_diff;
+                    if (botAi->UpdateAIPreSense(t_diff, false, job))
                     {
-                        shouldUpdateBot = true;
+                        if (plr->IsInWorld() && plr->GetMap() == this && !plr->IsBeingTeleported())
+                        {
+                            job.bot = plr;
+                            job.ai = botAi;
+                            job.elapsed = t_diff;
+                            job.groupId = plr->GetGroup() ? plr->GetGroup()->GetId() : 0;
+                            jobs.push_back(std::move(job));
+                        }
                     }
                 }
             }
 
-            // Save the active characters for later logs
-            if (shouldUpdateBot)
+            // Pack jobs into work units colocating each non-zero Group::GetId() on a single thread;
+            // schedule multi-bot groups first and solo bots after to minimize straggler tail.
+            const uint32 jobCount = static_cast<uint32>(jobs.size());
+            senseJobCount = static_cast<uint64_t>(jobCount);
+            m_senseJobOrder.clear();
+            m_senseWorkUnits.clear();
+            if (m_senseJobOrder.capacity() < jobCount)
+                m_senseJobOrder.reserve(jobCount);
+            if (m_senseWorkUnits.capacity() < jobCount)
+                m_senseWorkUnits.reserve(jobCount);
+
+            for (uint32 i = 0; i < jobCount; ++i)
             {
-                activePlayers++;
+                if (jobs[i].groupId != 0)
+                    m_senseJobOrder.push_back(i);
             }
-#endif
 
-            plr->Update(t_diff);
-
-#ifdef ENABLE_PLAYERBOTS
-            if (plr->IsInWorld())
+            const uint32 groupedCount = static_cast<uint32>(m_senseJobOrder.size());
+            if (groupedCount > 1)
             {
-                if (sPlayerbotAIConfig.disableBotOptimizations)
+                std::sort(m_senseJobOrder.begin(), m_senseJobOrder.end(),
+                    [&jobs](uint32 a, uint32 b) { return jobs[a].groupId < jobs[b].groupId; });
+            }
+
+            uint32 pos = 0;
+            while (pos < groupedCount)
+            {
+                const uint32 gid = jobs[m_senseJobOrder[pos]].groupId;
+                uint32 end = pos + 1;
+                while (end < groupedCount && jobs[m_senseJobOrder[end]].groupId == gid)
+                    ++end;
+                m_senseWorkUnits.push_back({ pos, end - pos });
+                pos = end;
+            }
+
+            for (uint32 i = 0; i < jobCount; ++i)
+            {
+                if (jobs[i].groupId == 0)
                 {
-                    plr->UpdateAI(t_diff, false);
+                    const uint32 idxPos = static_cast<uint32>(m_senseJobOrder.size());
+                    m_senseJobOrder.push_back(i);
+                    m_senseWorkUnits.push_back({ idxPos, 1 });
+                }
+            }
+
+            // Phase 3 (Parallel Barriered Read-Only Sense)
+            wallT0 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+            if (!m_senseWorkUnits.empty())
+            {
+                struct ScopedReadOnlySense
+                {
+                    std::atomic<bool>& flag;
+                    explicit ScopedReadOnlySense(std::atomic<bool>& f) noexcept : flag(f)
+                    {
+                        flag.store(true, std::memory_order_release);
+                    }
+                    ~ScopedReadOnlySense() noexcept
+                    {
+                        flag.store(false, std::memory_order_release);
+                    }
+                };
+
+                MapProf::ActiveScope pauseProf(nullptr);
+                ScopedReadOnlySense readOnlyGuard(m_readOnlySenseActive);
+
+                auto runUnit = [&](size_t unitIdx)
+                {
+                    const SenseWorkUnit& wu = m_senseWorkUnits[unitIdx];
+                    for (uint32 k = 0; k < wu.count; ++k)
+                    {
+                        BotSenseJob& job = jobs[m_senseJobOrder[wu.offset + k]];
+                        ai::ScopedParallelBotSense senseGuard(job.ai, job.groupId);
+                        job.ai->SenseParallel(job);
+                    }
+                };
+
+                if (m_senseWorkUnits.size() >= 16)
+                {
+                    sBotSensePool.RunBatch(m_senseWorkUnits.size(), 4, runUnit);
                 }
                 else
                 {
-                    plr->UpdateAI(t_diff, !shouldUpdateBot);
+                    for (size_t unitIdx = 0; unitIdx < m_senseWorkUnits.size(); ++unitIdx)
+                        runUnit(unitIdx);
                 }
             }
+
+            // Phase 4 (Serial Apply)
+            applyT0 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+            for (BotSenseJob& job : jobs)
+            {
+                Player* bot = job.bot;
+                if (!bot || !bot->IsInWorld() || bot->GetMap() != this || bot->IsBeingTeleported())
+                    continue;
+                PlayerbotAI* botAi = bot->GetPlayerbotAI();
+                if (!botAi || botAi != job.ai)
+                    continue;
+                botAi->ApplySenseResult(job);
+            }
+        }
+
+        const MapProf::TimePoint applyT1 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+        if (mapProf)
+        {
+            const uint64_t preUs = MapProf::ElapsedUs(preT0, wallT0);
+            const uint64_t wallUs = MapProf::ElapsedUs(wallT0, applyT0);
+            const uint64_t applyUs = MapProf::ElapsedUs(applyT0, applyT1);
+            mapProf->AddSensePhase(preUs, wallUs, applyUs, senseJobCount);
+            tickPlrAIUs = preUs + wallUs + applyUs;
+        }
+    }
+    else
 #endif
+    {
+        for (m_mapRefIter = m_mapRefManager.begin(); m_mapRefIter != m_mapRefManager.end(); ++m_mapRefIter)
+        {
+            Player* plr = m_mapRefIter->getSource();
+            if (plr && plr->IsInWorld())
+            {
+#ifdef ENABLE_PLAYERBOTS
+                ++tickPlayers;
+                // Determine if the individual bot should update
+                bool shouldUpdateBot = shouldUpdateBots;
+
+                // Real players should update always (it will update alt bots)
+                if (!plr->GetPlayerbotAI() || plr->GetPlayerbotAI()->IsRealPlayer())
+                {
+                    shouldUpdateBot = true;
+                    hasRealPlayers = true;
+                }
+                else
+                {
+                    // If there are real players in the map, check if the bot is on a zone with players
+                    if (hadRealPlayers)
+                    {
+                        if (!IsContinent())
+                        {
+                            shouldUpdateBot = true;
+                        }
+                        else if (HasActiveZone(plr->GetZoneId()))
+                        {
+                            if (activeRangeSq > 0.0f && !realPlayerCoords.empty())
+                            {
+                                float const bx = plr->GetPositionX();
+                                float const by = plr->GetPositionY();
+                                for (auto const& [rx, ry] : realPlayerCoords)
+                                {
+                                    float const dx = bx - rx;
+                                    float const dy = by - ry;
+                                    if ((dx * dx + dy * dy) <= activeRangeSq)
+                                    {
+                                        shouldUpdateBot = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            else
+                            {
+                                shouldUpdateBot = true;
+                            }
+                        }
+                        else
+                        {
+                            shouldUpdateBot = false;
+                        }
+                    }
+
+                    // Check for edge case reasons to force update the bot
+                    if (!shouldUpdateBot)
+                    {
+                        // Force bots to be active if:
+                        // - The bot is playing with a real player
+                        // - The bot is in a battleground
+                        // - The bot is in combat
+                        if ((plr->GetPlayerbotAI() && plr->GetPlayerbotAI()->HasRealPlayerMaster()) ||
+                            plr->InBattleGroundQueue() || plr->InBattleGround() ||
+                            plr->IsInCombat())
+                        {
+                            shouldUpdateBot = true;
+                        }
+                    }
+                }
+
+                // Save the active characters for later logs
+                if (shouldUpdateBot)
+                {
+                    activePlayers++;
+                }
+#endif
+
+#ifdef ENABLE_PLAYERBOTS
+                const MapProf::TimePoint pu0 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+#endif
+                plr->Update(t_diff);
+
+#ifdef ENABLE_PLAYERBOTS
+                const MapProf::TimePoint pu1 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+                if (mapProf)
+                    tickPlrUpdUs += MapProf::ElapsedUs(pu0, pu1);
+                if (plr->IsInWorld())
+                {
+                    if (sPlayerbotAIConfig.disableBotOptimizations)
+                    {
+                        plr->UpdateAI(t_diff, false);
+                    }
+                    else
+                    {
+                        plr->UpdateAI(t_diff, !shouldUpdateBot);
+                    }
+                    if (mapProf)
+                        tickPlrAIUs += MapProf::ElapsedUs(pu1, MapProf::Clock::now());
+                }
+#endif
+            }
         }
     }
 
 #ifdef ENABLE_PLAYERBOTS
+    const MapProf::TimePoint mpT4 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (mapProf)
+    {
+        const uint64_t loopUs = MapProf::ElapsedUs(mpT3, mpT4);
+        mapProf->playerUpdateUs += tickPlrUpdUs;
+        mapProf->playerUpdateAIUs += tickPlrAIUs;
+        const uint64_t subUs = tickPlrUpdUs + tickPlrAIUs;
+        mapProf->playerLoopOvhUs += (loopUs > subUs) ? (loopUs - subUs) : 0ULL;
+        mapProf->playersSum += tickPlayers;
+        mapProf->activeFlagSum += activePlayers;
+    }
     // Log the active zones and characters
     if (IsContinent() && HasRealPlayers() && HasActiveZones() && m_activeZonesTimer == 0U)
     {
@@ -1023,17 +1338,20 @@ void Map::Update(const uint32& t_diff)
         // For non-players only load the grid
         if (!sPlayerbotAIConfig.disableBotOptimizations && !player->isRealPlayer())
         {
-            CellPair center = MaNGOS::ComputeCellPair(player->GetPositionX(), player->GetPositionY()).normalize();
-            uint32 cell_id = (center.y_coord * TOTAL_NUMBER_OF_CELLS_PER_MAP) + center.x_coord;
-
-            if (!isCellMarked(cell_id))
+            if (!useParallelSense)
             {
-                Cell cell(center);
-                const uint32 x = cell.GridX();
-                const uint32 y = cell.GridY();
-                if (!cell.NoCreate() || loaded(GridPair(x, y)))
+                CellPair center = MaNGOS::ComputeCellPair(player->GetPositionX(), player->GetPositionY()).normalize();
+                uint32 cell_id = (center.y_coord * TOTAL_NUMBER_OF_CELLS_PER_MAP) + center.x_coord;
+
+                if (!isCellMarked(cell_id))
                 {
-                    EnsureGridLoaded(cell);
+                    Cell cell(center);
+                    const uint32 x = cell.GridX();
+                    const uint32 y = cell.GridY();
+                    if (!cell.NoCreate() || loaded(GridPair(x, y)))
+                    {
+                        EnsureGridLoaded(cell);
+                    }
                 }
             }
 
@@ -1058,6 +1376,9 @@ void Map::Update(const uint32& t_diff)
     }
 
 #ifdef ENABLE_PLAYERBOTS
+    const MapProf::TimePoint mpT5 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (mapProf)
+        mapProf->cellVisitGridUs += MapProf::ElapsedUs(mpT4, mpT5);
     // Calculate the chance that the objects (non players) should update based on server load and real players online
     // (default is a 10% on a avg diff of 100)
     float objectUpdateChance = avgDiff * 0.1f;
@@ -1193,18 +1514,36 @@ void Map::Update(const uint32& t_diff)
         }
     }
 
+#ifdef ENABLE_PLAYERBOTS
+    const MapProf::TimePoint mpT6 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (mapProf)
+        mapProf->activeNonPlrUs += MapProf::ElapsedUs(mpT5, mpT6);
+#endif
+
     UpdateRollingLoots();
 
 #ifdef ENABLE_PLAYERBOTS
     if (!sPlayerbotAIConfig.disableBotOptimizations)
         CollectPendingBotRespawns(t_diff, objToUpdate);
+    const MapProf::TimePoint mpT7 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (mapProf)
+        mapProf->respawnLootUs += MapProf::ElapsedUs(mpT6, mpT7);
 #endif
 
     uint64 count = PerformObjectUpdate(t_diff, objToUpdate);
 
 #ifdef ENABLE_PLAYERBOTS
+    const MapProf::TimePoint mpT8 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (mapProf)
+    {
+        mapProf->performObjUs += MapProf::ElapsedUs(mpT7, mpT8);
+        mapProf->performObjCount += count;
+    }
     if (!sPlayerbotAIConfig.disableBotOptimizations)
         UpdateRemoteBotCombatUnits(t_diff, objToUpdate);
+    const MapProf::TimePoint mpT9 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (mapProf)
+        mapProf->remoteCombatUs += MapProf::ElapsedUs(mpT8, mpT9);
 #endif
 
 #ifdef BUILD_METRICS
@@ -1218,6 +1557,12 @@ void Map::Update(const uint32& t_diff)
     if (i_data)
         i_data->Update(t_diff);
 
+#ifdef ENABLE_PLAYERBOTS
+    const MapProf::TimePoint mpT10 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (mapProf)
+        mapProf->scriptsInstUs += MapProf::ElapsedUs(mpT9, mpT10);
+#endif
+
     // Send world objects and item update field changes
     if (IsUpdateObjectTick())
     {
@@ -1225,7 +1570,17 @@ void Map::Update(const uint32& t_diff)
         m_clientUpdateTimer -= UPDATE_TICK;
         if (m_clientUpdateTick > 30)
             m_clientUpdateTick = 0;
+#ifdef ENABLE_PLAYERBOTS
+        if (mapProf)
+            ++mapProf->sendObjTicks;
+#endif
     }
+
+#ifdef ENABLE_PLAYERBOTS
+    const MapProf::TimePoint mpT11 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (mapProf)
+        mapProf->sendObjUs += MapProf::ElapsedUs(mpT10, mpT11);
+#endif
 
     // Don't unload grids if it's battleground, since we may have manually added GOs,creatures, those doesn't load from DB at grid re-load !
     // This isn't really bother us, since as soon as we have instanced BG-s, the whole map unloads as the BG gets ended
@@ -1241,7 +1596,112 @@ void Map::Update(const uint32& t_diff)
         }
     }
 
+#ifdef ENABLE_PLAYERBOTS
+    const MapProf::TimePoint mpT12 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
+    if (mapProf)
+        mapProf->gridStateUs += MapProf::ElapsedUs(mpT11, mpT12);
+#endif
+
     m_weatherSystem->UpdateWeathers(t_diff);
+
+#ifdef ENABLE_PLAYERBOTS
+    if (mapProf)
+    {
+        const MapProf::TimePoint mpT13 = MapProf::Clock::now();
+        mapProf->weatherUs += MapProf::ElapsedUs(mpT12, mpT13);
+        const uint64_t tickUs = MapProf::ElapsedUs(mpT0, mpT13);
+        mapProf->totalMapUs += tickUs;
+        if (tickUs > mapProf->maxTickUs)
+            mapProf->maxTickUs = tickUs;
+        ++mapProf->ticks;
+
+        if ((mpT13 - mapProf->windowStart) >= std::chrono::seconds(60) && mapProf->ticks > 0)
+        {
+            const char* mapName = (i_id == 0) ? "EK" : "Kalimdor";
+            const double ticksD = static_cast<double>(mapProf->ticks);
+            const double totalMs = static_cast<double>(mapProf->totalMapUs) / 1000.0;
+            const double avgTickMs = totalMs / ticksD;
+            const double maxTickMs = static_cast<double>(mapProf->maxTickUs) / 1000.0;
+            const double mapDen = mapProf->totalMapUs > 0 ? static_cast<double>(mapProf->totalMapUs) : 1.0;
+
+            auto msPerTick = [ticksD](uint64_t us) { return static_cast<double>(us) / 1000.0 / ticksD; };
+            auto pctOf = [](uint64_t us, double den) { return 100.0 * static_cast<double>(us) / den; };
+
+            const uint64_t otherUs = mapProf->preSetupUs + mapProf->scriptsInstUs + mapProf->weatherUs;
+
+            sLog.outString(
+                "[MapProf] Map %u (%s) 60s: ticks=%llu avg=%.2fms max=%.2fms players=%.1f activeFlag=%.1f | "
+                "(a1)plrUpd=%.2fms(%.1f%%) (a2)plrAI=%.2fms(%.1f%%) (a3)plrLoopOvh=%.2fms(%.1f%%) | "
+                "(b1)cellGrid=%.2fms(%.1f%%) (b2)actNonPlr=%.2fms(%.1f%%) respawnLoot=%.2fms(%.1f%%) | "
+                "(c)perfObj=%.2fms(%.1f%%,cnt=%.1f) (d)remCombat=%.2fms(%.1f%%) | "
+                "(e1)sendObj=%.2fms(%.1f%%) (e2)gridState=%.2fms(%.1f%%) sess=%.2fms(%.1f%%) other=%.2fms(%.1f%%) | "
+                "sense[pre=%.2fms wall=%.2fms apply=%.2fms jobs=%.1f]",
+                i_id, mapName,
+                static_cast<unsigned long long>(mapProf->ticks),
+                avgTickMs, maxTickMs,
+                static_cast<double>(mapProf->playersSum) / ticksD,
+                static_cast<double>(mapProf->activeFlagSum) / ticksD,
+                msPerTick(mapProf->playerUpdateUs), pctOf(mapProf->playerUpdateUs, mapDen),
+                msPerTick(mapProf->playerUpdateAIUs), pctOf(mapProf->playerUpdateAIUs, mapDen),
+                msPerTick(mapProf->playerLoopOvhUs), pctOf(mapProf->playerLoopOvhUs, mapDen),
+                msPerTick(mapProf->cellVisitGridUs), pctOf(mapProf->cellVisitGridUs, mapDen),
+                msPerTick(mapProf->activeNonPlrUs), pctOf(mapProf->activeNonPlrUs, mapDen),
+                msPerTick(mapProf->respawnLootUs), pctOf(mapProf->respawnLootUs, mapDen),
+                msPerTick(mapProf->performObjUs), pctOf(mapProf->performObjUs, mapDen),
+                static_cast<double>(mapProf->performObjCount) / ticksD,
+                msPerTick(mapProf->remoteCombatUs), pctOf(mapProf->remoteCombatUs, mapDen),
+                msPerTick(mapProf->sendObjUs), pctOf(mapProf->sendObjUs, mapDen),
+                msPerTick(mapProf->gridStateUs), pctOf(mapProf->gridStateUs, mapDen),
+                msPerTick(mapProf->sessionsUs), pctOf(mapProf->sessionsUs, mapDen),
+                msPerTick(otherUs), pctOf(otherUs, mapDen),
+                msPerTick(mapProf->sensePreUs),
+                msPerTick(mapProf->senseWallUs),
+                msPerTick(mapProf->senseApplyUs),
+                static_cast<double>(mapProf->senseJobs) / ticksD);
+
+            const double aiDen = mapProf->aiTotalUs > 0 ? static_cast<double>(mapProf->aiTotalUs) : 1.0;
+            const uint64_t trigTotUs = mapProf->engTriggersUs + mapProf->reactTriggersUs;
+            const uint64_t scoreTotUs = mapProf->engCtxUpdateUs + mapProf->engPushDefUs +
+                mapProf->engIsUsefulUs + mapProf->engMultipliersUs + mapProf->engIsPossibleUs +
+                mapProf->engScoringRestUs + mapProf->reactScoringUs;
+            const uint64_t execTotUs = mapProf->engExecuteUs + mapProf->reactExecuteUs;
+            const uint64_t engAndReactSubUs = trigTotUs + scoreTotUs + execTotUs;
+            const uint64_t nonEngTotUs = (mapProf->aiTotalUs > engAndReactSubUs) ? (mapProf->aiTotalUs - engAndReactSubUs) : 0ULL;
+            const uint64_t intOvhUs = (mapProf->aiInternalWallUs > mapProf->engTotalUs) ? (mapProf->aiInternalWallUs - mapProf->engTotalUs) : 0ULL;
+
+            sLog.outString(
+                "[AIProf] Map %u (%s) 60s: aiTotal=%.2fms(%.1f%%map) calls=%.1f intCalls=%.1f doNext=%.1f(min=%.1f) reactFind=%.1f exec=%.1f(ok=%.1f) | "
+                "(1)trig=%.2fms(%.1f%%ai,%.1f%%map)[eng=%.2f react=%.2f] | "
+                "(2)score=%.2fms(%.1f%%ai,%.1f%%map)[ctx=%.2f def=%.2f useful=%.2f(c=%.1f) mult=%.2f poss=%.2f(c=%.1f) rest=%.2f react=%.2f] | "
+                "(3)exec=%.2fms(%.1f%%ai,%.1f%%map)[eng=%.2f react=%.2f] | "
+                "(4)nonEng=%.2fms(%.1f%%ai,%.1f%%map)[pre=%.2f intOvh=%.2f reactWall=%.2f mntGrp=%.2f]",
+                i_id, mapName,
+                msPerTick(mapProf->aiTotalUs), pctOf(mapProf->aiTotalUs, mapDen),
+                static_cast<double>(mapProf->aiCalls) / ticksD,
+                static_cast<double>(mapProf->aiInternalCalls) / ticksD,
+                static_cast<double>(mapProf->doNextCalls) / ticksD,
+                static_cast<double>(mapProf->doNextMinimalCalls) / ticksD,
+                static_cast<double>(mapProf->reactFindCalls) / ticksD,
+                static_cast<double>(mapProf->engExecCalls + mapProf->reactExecCalls) / ticksD,
+                static_cast<double>(mapProf->engExecOk + mapProf->reactExecOk) / ticksD,
+                msPerTick(trigTotUs), pctOf(trigTotUs, aiDen), pctOf(trigTotUs, mapDen),
+                msPerTick(mapProf->engTriggersUs), msPerTick(mapProf->reactTriggersUs),
+                msPerTick(scoreTotUs), pctOf(scoreTotUs, aiDen), pctOf(scoreTotUs, mapDen),
+                msPerTick(mapProf->engCtxUpdateUs), msPerTick(mapProf->engPushDefUs),
+                msPerTick(mapProf->engIsUsefulUs), static_cast<double>(mapProf->engIsUsefulCalls) / ticksD,
+                msPerTick(mapProf->engMultipliersUs),
+                msPerTick(mapProf->engIsPossibleUs), static_cast<double>(mapProf->engIsPossibleCalls) / ticksD,
+                msPerTick(mapProf->engScoringRestUs), msPerTick(mapProf->reactScoringUs),
+                msPerTick(execTotUs), pctOf(execTotUs, aiDen), pctOf(execTotUs, mapDen),
+                msPerTick(mapProf->engExecuteUs), msPerTick(mapProf->reactExecuteUs),
+                msPerTick(nonEngTotUs), pctOf(nonEngTotUs, aiDen), pctOf(nonEngTotUs, mapDen),
+                msPerTick(mapProf->aiPreEngineUs), msPerTick(intOvhUs),
+                msPerTick(mapProf->aiReactionWallUs), msPerTick(mapProf->aiMountGroupUs));
+
+            mapProf->ResetWindow(mpT13);
+        }
+    }
+#endif
 }
 
 uint64 Map::PerformObjectUpdate(uint32 t_diff, WorldObjectUnSet& objToUpdate)
@@ -1286,6 +1746,8 @@ void Map::ResendLootRollsTo(Player const* player)
 
 void Map::Remove(Player* player, bool remove)
 {
+    MANGOS_ASSERT(!IsReadOnlySenseActive());
+
     if (i_data)
         i_data->OnPlayerLeave(player);
 
@@ -1386,8 +1848,6 @@ void Map::Remove(T* obj, bool remove)
 
     obj->ScheduleOutOfRangeOnClientsIAmAt();
 
-    m_objRemoveList.insert(obj->GetObjectGuid());
-
     if (remove)
         // if option set then object already saved at this moment
         if (!sWorld.getConfig(CONFIG_BOOL_SAVE_RESPAWN_TIME_IMMEDIATELY))
@@ -1401,6 +1861,7 @@ void Map::Remove(T* obj, bool remove)
 
 void Map::PlayerRelocation(Player* player, float x, float y, float z, float orientation)
 {
+    MANGOS_ASSERT(!IsReadOnlySenseActive());
     MANGOS_ASSERT(player);
 
     CellPair old_val = MaNGOS::ComputeCellPair(player->GetPositionX(), player->GetPositionY());

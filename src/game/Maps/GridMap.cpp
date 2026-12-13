@@ -30,6 +30,7 @@
 #include "Util/Util.h"
 
 #include <mutex>
+#include <shared_mutex>
 
 char const* MAP_MAGIC         = "MAPS";
 char const* MAP_VERSION_MAGIC = "z1.4";
@@ -710,9 +711,9 @@ TerrainInfo::TerrainInfo(uint32 mapid) : m_mapId(mapid)
     {
         for (int i = 0; i < MAX_NUMBER_OF_GRIDS; ++i)
         {
-            m_GridMaps[i][k] = nullptr;
+            m_GridMaps[i][k].store(nullptr, std::memory_order_relaxed);
             m_GridRef[i][k] = 0;
-            m_GridMapsLoadAttempted[i][k] = false;
+            m_GridMapsLoadAttempted[i][k].store(false, std::memory_order_relaxed);
         }
     }
 
@@ -731,7 +732,7 @@ TerrainInfo::~TerrainInfo()
 {
     for (int k = 0; k < MAX_NUMBER_OF_GRIDS; ++k)
         for (auto& m_GridMap : m_GridMaps)
-            delete m_GridMap[k];
+            delete m_GridMap[k].load(std::memory_order_relaxed);
 
     m_vmgr->unloadMap(m_mapId);
     MMAP::MMapFactory::createOrGetMMapManager()->unloadMap(m_mapId);
@@ -746,11 +747,10 @@ GridMap* TerrainInfo::Load(const uint32 x, const uint32 y, bool mapOnly /*= fals
     RefGrid(x, y);
 
     // quick check if GridMap already loaded
-    GridMap* pMap = m_GridMaps[x][y];
-    if (!pMap)
+    GridMap* pMap = m_GridMaps[x][y].load(std::memory_order_acquire);
+    if (!pMap || (!mapOnly && !pMap->IsFullyLoaded()))
     {
         pMap = LoadMapAndVMap(x, y, mapOnly);
-        m_GridMapsLoadAttempted[x][y] = true;
     }
 
     return pMap;
@@ -762,12 +762,13 @@ void TerrainInfo::Unload(const uint32 x, const uint32 y)
     MANGOS_ASSERT(x < MAX_NUMBER_OF_GRIDS);
     MANGOS_ASSERT(y < MAX_NUMBER_OF_GRIDS);
 
-    if (m_GridMaps[x][y])
+    if (m_GridMaps[x][y].load(std::memory_order_acquire))
     {
         // decrease grid reference count...
         if (UnrefGrid(x, y) == 0)
         {
-            m_GridMapsLoadAttempted[x][y] = false;
+            LOCK_GUARD lock(m_mutex);
+            m_GridMapsLoadAttempted[x][y].store(false, std::memory_order_release);
             // TODO: add your additional logic here
         }
     }
@@ -780,18 +781,26 @@ void TerrainInfo::CleanUpGrids(const uint32 diff)
     if (!i_timer.Passed())
         return;
 
+    std::unique_lock<std::shared_mutex> cleanupLock(sTerrainMgr.GetCleanupLock(), std::defer_lock);
+
     for (int y = 0; y < MAX_NUMBER_OF_GRIDS; ++y)
     {
         for (int x = 0; x < MAX_NUMBER_OF_GRIDS; ++x)
         {
             const int16& iRef = m_GridRef[x][y];
-            GridMap* pMap = m_GridMaps[x][y];
+            GridMap* pMap = m_GridMaps[x][y].load(std::memory_order_acquire);
 
             // delete those GridMap objects which have refcount = 0
             if (pMap && iRef == 0)
             {
-                m_GridMaps[x][y] = nullptr;
-                m_GridMapsLoadAttempted[x][y] = false;
+                if (!cleanupLock.owns_lock())
+                    cleanupLock.lock();
+
+                {
+                    LOCK_GUARD lock(m_mutex);
+                    m_GridMaps[x][y].store(nullptr, std::memory_order_release);
+                    m_GridMapsLoadAttempted[x][y].store(false, std::memory_order_release);
+                }
                 // delete grid data if reference count == 0
                 pMap->unloadData();
                 delete pMap;
@@ -800,7 +809,8 @@ void TerrainInfo::CleanUpGrids(const uint32 diff)
                 m_vmgr->unloadMap(m_mapId, x, y);
 
                 // unload mmap...
-                MMAP::MMapFactory::createOrGetMMapManager()->unloadMap(m_mapId, x, y);
+                if (!sWorld.getConfig(CONFIG_BOOL_PRELOAD_MMAP_TILES))
+                    MMAP::MMapFactory::createOrGetMMapManager()->unloadMap(m_mapId, x, y);
             }
         }
     }
@@ -824,7 +834,7 @@ bool TerrainInfo::HasLoadedTerrain(float x, float y) const
     if (!(fx > -1.0f && fx < MAX_NUMBER_OF_GRIDS) || !(fy > -1.0f && fy < MAX_NUMBER_OF_GRIDS))
         return false;
 
-    GridMap const* gmap = m_GridMaps[(int)fx][(int)fy];
+    GridMap const* gmap = m_GridMaps[(int)fx][(int)fy].load(std::memory_order_acquire);
     return gmap && gmap->HasTerrain();
 }
 
@@ -1259,13 +1269,21 @@ GridMap* TerrainInfo::GetGrid(const float x, const float y, bool loadOnlyMap /*=
     int gy = (int)fy;                                       // grid y
 
     // quick check if GridMap already loaded
-    GridMap* pMap = m_GridMaps[gx][gy];
-    if (!pMap && m_GridMapsLoadAttempted[gx][gy] == true)
-        return pMap;
-    else if (!pMap || (!pMap->IsFullyLoaded() && !loadOnlyMap))
+    GridMap* pMap = m_GridMaps[gx][gy].load(std::memory_order_acquire);
+    if (!pMap)
+    {
+        if (m_GridMapsLoadAttempted[gx][gy].load(std::memory_order_acquire))
+        {
+            // Re-read m_GridMaps after seeing loadAttempted == true (LoadMapAndVMap release-stores
+            // m_GridMaps before release-storing m_GridMapsLoadAttempted under m_mutex).
+            pMap = m_GridMaps[gx][gy].load(std::memory_order_acquire);
+            if (!pMap)
+                return nullptr;
+        }
+    }
+    if (!pMap || (!pMap->IsFullyLoaded() && !loadOnlyMap))
     {
         pMap = LoadMapAndVMap(gx, gy, loadOnlyMap);
-        m_GridMapsLoadAttempted[gx][gy] = true;
     }
 
     return pMap;
@@ -1273,40 +1291,49 @@ GridMap* TerrainInfo::GetGrid(const float x, const float y, bool loadOnlyMap /*=
 
 GridMap* TerrainInfo::LoadMapAndVMap(const uint32 x, const uint32 y, bool mapOnly /*= false*/)
 {
-    if ((m_GridMaps[x][y] && mapOnly)
-        || (VMAP::VMapFactory::createOrGetVMapManager()->IsTileLoaded(m_mapId, x, y) && MMAP::MMapFactory::createOrGetMMapManager()->IsMMapIsLoaded(m_mapId, x, y)))
+    GridMap* pMap = m_GridMaps[x][y].load(std::memory_order_acquire);
+    if (pMap && (mapOnly || pMap->IsFullyLoaded()))
     {
         // nothing to load here
-        return m_GridMaps[x][y];
+        return pMap;
     }
 
+    LOCK_GUARD lock(m_mutex);
+
+    pMap = m_GridMaps[x][y].load(std::memory_order_relaxed);
+    if (pMap && (mapOnly || pMap->IsFullyLoaded()))
     {
-        LOCK_GUARD lock(m_mutex);
-        // double checked lock pattern
-        if (!m_GridMaps[x][y])
-        {
-            GridMap* map = new GridMap();
-
-            // map file name
-            int len = sWorld.GetDataPath().length() + strlen("maps/%03u%02u%02u.map") + 1;
-            char* tmp = new char[len];
-            snprintf(tmp, len, (char*)(sWorld.GetDataPath() + "maps/%03u%02u%02u.map").c_str(), m_mapId, x, y);
-            DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "Loading map %s", tmp);
-
-            if (!map->loadData(tmp))
-            {
-                sLog.outError("Error load map file: %s", tmp);
-                //assert(false);
-            }
-
-            delete[] tmp;
-            m_GridMaps[x][y] = map;
-        }
+        m_GridMapsLoadAttempted[x][y].store(true, std::memory_order_release);
+        return pMap;
     }
+
+    // double checked lock pattern
+    if (!pMap)
+    {
+        GridMap* map = new GridMap();
+
+        // map file name
+        int len = sWorld.GetDataPath().length() + strlen("maps/%03u%02u%02u.map") + 1;
+        char* tmp = new char[len];
+        snprintf(tmp, len, (char*)(sWorld.GetDataPath() + "maps/%03u%02u%02u.map").c_str(), m_mapId, x, y);
+        DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "Loading map %s", tmp);
+
+        if (!map->loadData(tmp))
+        {
+            sLog.outError("Error load map file: %s", tmp);
+            //assert(false);
+        }
+
+        delete[] tmp;
+        m_GridMaps[x][y].store(map, std::memory_order_release);
+        pMap = map;
+    }
+
+    m_GridMapsLoadAttempted[x][y].store(true, std::memory_order_release);
 
     // we'll load the rest later
     if (mapOnly)
-        return m_GridMaps[x][y];
+        return pMap;
 
     if (!m_vmgr->IsTileLoaded(m_mapId, x, y))
     {
@@ -1335,10 +1362,10 @@ GridMap* TerrainInfo::LoadMapAndVMap(const uint32 x, const uint32 y, bool mapOnl
         MMAP::MMapFactory::createOrGetMMapManager()->loadMap(sWorld.GetDataPath(), m_mapId, x, y);
     }
 
-    if (m_GridMaps[x][y])
-        m_GridMaps[x][y]->SetFullyLoaded();
+    if (pMap)
+        pMap->SetFullyLoaded();
 
-    return  m_GridMaps[x][y];
+    return pMap;
 }
 
 float TerrainInfo::GetWaterLevel(float x, float y, float z, float* pGround /*= nullptr*/) const

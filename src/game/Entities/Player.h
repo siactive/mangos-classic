@@ -32,6 +32,7 @@
 #include "Server/WorldSession.h"
 #include "Entities/Pet.h"
 #include "Maps/MapReference.h"
+#include "Maps/BotSenseState.h"
 #include "Util/Util.h"                                           // for Tokens typedef
 #include "Reputation/ReputationMgr.h"
 #include "BattleGround/BattleGround.h"
@@ -2658,7 +2659,7 @@ template <class T> void Player::ApplySpellMod(uint32 spellId, SpellModOp op, T& 
             totalpct += mod->value;
         }
 
-        if (mod->isFinite && finalUse)
+        if (mod->isFinite && finalUse && !ai::IsInParallelBotSense())
         {
             bool consume = true;
             if (!m_consumedMods) // If empty pointer then immediately consume

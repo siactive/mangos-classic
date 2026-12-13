@@ -111,6 +111,7 @@ namespace VMAP
     // Check if specified map have tile loaded
     bool VMapManager2::IsTileLoaded(uint32 mapId, uint32 x, uint32 y) const
     {
+        std::shared_lock<std::shared_mutex> lock(m_vmStaticMapMutex);
         InstanceTreeMap::const_iterator instanceTree = iInstanceMapTrees.find(mapId);
         if (instanceTree == iInstanceMapTrees.end() || instanceTree->second == nullptr)
             return false;
@@ -122,31 +123,35 @@ namespace VMAP
 
     bool VMapManager2::_loadMap(unsigned int mapId, const std::string& basePath, uint32 tileX, uint32 tileY)
     {
-        InstanceTreeMap::iterator instanceTree = iInstanceMapTrees.find(mapId);
-        if (instanceTree == iInstanceMapTrees.end())
         {
-            if (m_thread_safe_environment)
-                instanceTree = iInstanceMapTrees.insert(InstanceTreeMap::value_type(mapId, nullptr)).first;
-            else
-                MANGOS_ASSERT(false && "Invalid mapId passed to VMapManager2 after startup in thread unsafe environment");
-        }
-
-        if (!instanceTree->second)
-        {
-            std::string mapFileName = getMapFileName(mapId);
-            StaticMapTree* newTree = new StaticMapTree(mapId, basePath);
-            if (!newTree->InitMap(mapFileName, this))
+            std::unique_lock<std::shared_mutex> lock(m_vmStaticMapMutex);
+            InstanceTreeMap::iterator instanceTree = iInstanceMapTrees.find(mapId);
+            if (instanceTree == iInstanceMapTrees.end())
             {
-                delete newTree;
-                return false;
+                if (m_thread_safe_environment)
+                    instanceTree = iInstanceMapTrees.insert(InstanceTreeMap::value_type(mapId, nullptr)).first;
+                else
+                    MANGOS_ASSERT(false && "Invalid mapId passed to VMapManager2 after startup in thread unsafe environment");
             }
 
-            // insert new data
+            if (!instanceTree->second)
             {
-                std::lock_guard<std::mutex> lock(m_vmStaticMapMutex);
+                std::string mapFileName = getMapFileName(mapId);
+                StaticMapTree* newTree = new StaticMapTree(mapId, basePath);
+                if (!newTree->InitMap(mapFileName, this))
+                {
+                    delete newTree;
+                    return false;
+                }
                 instanceTree->second = newTree;
             }
         }
+
+        std::shared_lock<std::shared_mutex> readLock(m_vmStaticMapMutex);
+        InstanceTreeMap::const_iterator instanceTree = iInstanceMapTrees.find(mapId);
+        if (instanceTree == iInstanceMapTrees.end() || !instanceTree->second)
+            return false;
+
         return instanceTree->second->LoadMapTile(tileX, tileY, this);
     }
 
@@ -154,6 +159,7 @@ namespace VMAP
 
     void VMapManager2::unloadMap(unsigned int pMapId)
     {
+        std::unique_lock<std::shared_mutex> lock(m_vmStaticMapMutex);
         InstanceTreeMap::iterator instanceTree = iInstanceMapTrees.find(pMapId);
         if (instanceTree != iInstanceMapTrees.end() && instanceTree->second)
         {
@@ -170,6 +176,7 @@ namespace VMAP
 
     void VMapManager2::unloadMap(unsigned int  pMapId, int x, int y)
     {
+        std::unique_lock<std::shared_mutex> lock(m_vmStaticMapMutex);
         InstanceTreeMap::iterator instanceTree = iInstanceMapTrees.find(pMapId);
         if (instanceTree != iInstanceMapTrees.end() && instanceTree->second)
         {
@@ -188,6 +195,7 @@ namespace VMAP
     {
         if (!isLineOfSightCalcEnabled()) return true;
         bool result = true;
+        std::shared_lock<std::shared_mutex> lock(m_vmStaticMapMutex);
         InstanceTreeMap::const_iterator instanceTree = GetMapTree(mapId);
         if (instanceTree != iInstanceMapTrees.end())
         {
@@ -213,6 +221,7 @@ namespace VMAP
         rz = z2;
         if (isLineOfSightCalcEnabled())
         {
+            std::shared_lock<std::shared_mutex> lock(m_vmStaticMapMutex);
             InstanceTreeMap::const_iterator instanceTree = GetMapTree(mapId);
             if (instanceTree != iInstanceMapTrees.end())
             {
@@ -239,6 +248,7 @@ namespace VMAP
         float height = VMAP_INVALID_HEIGHT_VALUE;           // no height
         if (isHeightCalcEnabled())
         {
+            std::shared_lock<std::shared_mutex> lock(m_vmStaticMapMutex);
             InstanceTreeMap::const_iterator instanceTree = GetMapTree(mapId);
             if (instanceTree != iInstanceMapTrees.end())
             {
@@ -258,6 +268,7 @@ namespace VMAP
     bool VMapManager2::getAreaInfo(unsigned int mapId, float x, float y, float& z, uint32& flags, int32& adtId, int32& rootId, int32& groupId) const
     {
         bool result = false;
+        std::shared_lock<std::shared_mutex> lock(m_vmStaticMapMutex);
         InstanceTreeMap::const_iterator instanceTree = GetMapTree(mapId);
         if (instanceTree != iInstanceMapTrees.end())
         {
@@ -287,6 +298,7 @@ namespace VMAP
 
     bool VMapManager2::GetLiquidLevel(uint32 pMapId, float x, float y, float z, uint8 ReqLiquidTypeMask, float& level, float& floor, uint32& type) const
     {
+        std::shared_lock<std::shared_mutex> lock(m_vmStaticMapMutex);
         InstanceTreeMap::const_iterator instanceTree = iInstanceMapTrees.find(pMapId);
         if (instanceTree != iInstanceMapTrees.end() && instanceTree->second)
         {
@@ -332,6 +344,7 @@ namespace VMAP
 
     void VMapManager2::releaseModelInstance(const std::string& filename)
     {
+        std::lock_guard<std::mutex> lock(m_vmModelMutex);
         ModelFileMap::iterator model = iLoadedModelFiles.find(filename);
         if (model == iLoadedModelFiles.end())
         {

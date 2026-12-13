@@ -37,18 +37,12 @@ PathFinder::PathFinder(const Unit* owner, bool ignoreNormalization) :
     m_pointPathLimit(MAX_POINT_PATH_LENGTH), // TODO: Fix legitimate long paths
     m_cachedPoints(m_pointPathLimit * VERTEX_SIZE), m_pathPolyRefs(m_pointPathLimit), m_polyLength(0),
     m_smoothPathPolyRefs(m_pointPathLimit), m_sourceUnit(owner), m_navMesh(nullptr), m_navMeshQuery(nullptr),
-    m_defaultMapId(m_sourceUnit->GetMapId()), m_ignoreNormalization(ignoreNormalization)
+    m_defaultNavMeshQuery(nullptr), m_defaultMapId(m_sourceUnit->GetMapId()), m_ignoreNormalization(ignoreNormalization)
 #ifdef ENABLE_PLAYERBOTS
     , m_defaultInstanceId(m_sourceUnit->GetInstanceId())
 #endif
 {
     DEBUG_FILTER_LOG(LOG_FILTER_PATHFINDING, "++ PathFinder::PathInfo for %u \n", m_sourceUnit->GetGUIDLow());
-
-    if (MMAP::MMapFactory::IsPathfindingEnabled(m_sourceUnit->GetMapId(), m_sourceUnit))
-    {
-        MMAP::MMapManager* mmap = MMAP::MMapFactory::createOrGetMMapManager();
-        m_defaultNavMeshQuery = mmap->GetNavMeshQuery(m_sourceUnit->GetMapId(), m_sourceUnit->GetInstanceId());
-    }
 
     createFilter();
 }
@@ -57,7 +51,7 @@ PathFinder::PathFinder(const Unit* owner, bool ignoreNormalization) :
 PathFinder::PathFinder() :
     m_polyLength(0), m_type(PATHFIND_BLANK),
     m_useStraightPath(false), m_forceDestination(false), m_straightLine(false), m_pointPathLimit(MAX_POINT_PATH_LENGTH), // TODO: Fix legitimate long paths
-    m_sourceUnit(nullptr), m_navMesh(nullptr), m_navMeshQuery(nullptr), m_cachedPoints(m_pointPathLimit* VERTEX_SIZE), m_pathPolyRefs(m_pointPathLimit), m_smoothPathPolyRefs(m_pointPathLimit), m_defaultMapId(0), m_defaultInstanceId(0)
+    m_sourceUnit(nullptr), m_navMesh(nullptr), m_navMeshQuery(nullptr), m_defaultNavMeshQuery(nullptr), m_cachedPoints(m_pointPathLimit* VERTEX_SIZE), m_pathPolyRefs(m_pointPathLimit), m_smoothPathPolyRefs(m_pointPathLimit), m_defaultMapId(0), m_defaultInstanceId(0)
 {
 
 }
@@ -65,10 +59,8 @@ PathFinder::PathFinder() :
 PathFinder::PathFinder(uint32 mapId, uint32 instanceId) :
     m_polyLength(0), m_type(PATHFIND_BLANK),
     m_useStraightPath(false), m_forceDestination(false), m_straightLine(false), m_pointPathLimit(MAX_POINT_PATH_LENGTH), // TODO: Fix legitimate long paths
-    m_sourceUnit(nullptr), m_navMesh(nullptr), m_navMeshQuery(nullptr), m_cachedPoints(m_pointPathLimit* VERTEX_SIZE), m_pathPolyRefs(m_pointPathLimit), m_smoothPathPolyRefs(m_pointPathLimit), m_defaultMapId(mapId), m_defaultInstanceId(instanceId)
+    m_sourceUnit(nullptr), m_navMesh(nullptr), m_navMeshQuery(nullptr), m_defaultNavMeshQuery(nullptr), m_cachedPoints(m_pointPathLimit* VERTEX_SIZE), m_pathPolyRefs(m_pointPathLimit), m_smoothPathPolyRefs(m_pointPathLimit), m_defaultMapId(mapId), m_defaultInstanceId(instanceId)
 {
-    MMAP::MMapManager* mmap = MMAP::MMapFactory::createOrGetMMapManager();
-    m_defaultNavMeshQuery = mmap->GetNavMeshQuery(mapId, instanceId);
     createFilter();
 }
 #endif
@@ -80,28 +72,25 @@ PathFinder::~PathFinder()
 
 void PathFinder::SetCurrentNavMesh()
 {
+    m_navMeshQuery = nullptr;
+    m_navMesh = nullptr;
+
     if (m_sourceUnit && MMAP::MMapFactory::IsPathfindingEnabled(m_sourceUnit->GetMapId(), m_sourceUnit))
     {
         MMAP::MMapManager* mmap = MMAP::MMapFactory::createOrGetMMapManager();
         if (GenericTransport* transport = m_sourceUnit->GetTransport())
             m_navMeshQuery = mmap->GetModelNavMeshQuery(transport->GetDisplayId());
         else
-        {
-            if (m_defaultMapId != m_sourceUnit->GetMapId())
-                m_defaultNavMeshQuery = mmap->GetNavMeshQuery(m_sourceUnit->GetMapId(), m_sourceUnit->GetInstanceId());
-
-            m_navMeshQuery = m_defaultNavMeshQuery;
-        }
+            m_navMeshQuery = mmap->GetNavMeshQuery(m_sourceUnit->GetMapId(), m_sourceUnit->GetInstanceId());
 
         if (m_navMeshQuery)
             m_navMesh = m_navMeshQuery->getAttachedNavMesh();
-
     }
 #ifdef ENABLE_PLAYERBOTS
     else if (!m_sourceUnit && MMAP::MMapFactory::IsPathfindingEnabled(m_defaultMapId, nullptr))
     {
         MMAP::MMapManager* mmap = MMAP::MMapFactory::createOrGetMMapManager();
-        m_navMeshQuery = m_defaultNavMeshQuery;
+        m_navMeshQuery = mmap->GetNavMeshQuery(m_defaultMapId, m_defaultInstanceId);
 
         if (m_navMeshQuery)
             m_navMesh = m_navMeshQuery->getAttachedNavMesh();
@@ -190,6 +179,8 @@ void PathFinder::setArea(uint32 mapId, float x, float y, float z, uint32 area, f
     dtNavMeshQuery const* query = mmap->GetNavMeshQuery(mapId, m_defaultInstanceId);
     dtNavMesh const* cnavMesh = mmap->GetNavMesh(mapId);
     dtNavMesh* navMesh = const_cast<dtNavMesh*> (cnavMesh);
+    if (!query || !navMesh)
+        return;
     dtQueryFilter m_filter;
 
     uint16 includeFlags = 0;
@@ -246,6 +237,8 @@ uint32 PathFinder::getArea(uint32 mapId, float x, float y, float z)
     dtNavMeshQuery const* query = mmap->GetNavMeshQuery(mapId, m_defaultInstanceId);
     dtNavMesh const* cnavMesh = mmap->GetNavMesh(mapId);
     dtNavMesh* navMesh = const_cast<dtNavMesh*> (cnavMesh);
+    if (!query || !navMesh)
+        return 99;
     dtQueryFilter m_filter;
     dtPolyRef polyRef = INVALID_POLYREF;
 
@@ -276,6 +269,8 @@ unsigned short PathFinder::getFlags(uint32 mapId, float x, float y, float z)
     dtNavMeshQuery const* query = mmap->GetNavMeshQuery(mapId, 0);
     dtNavMesh const* cnavMesh = mmap->GetNavMesh(mapId);
     dtNavMesh* navMesh = const_cast<dtNavMesh*> (cnavMesh);
+    if (!query || !navMesh)
+        return 0;
     dtQueryFilter m_filter;
     dtPolyRef polyRef = INVALID_POLYREF;
 

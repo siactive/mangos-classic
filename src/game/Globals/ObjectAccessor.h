@@ -32,6 +32,7 @@
 #include "Entities/Corpse.h"
 
 #include <mutex>
+#include <shared_mutex>
 
 class Unit;
 class WorldObject;
@@ -43,9 +44,9 @@ class HashMapHolder
     public:
 
         typedef std::unordered_map<ObjectGuid, T*>   MapType;
-        typedef std::mutex LockType;
-        typedef std::lock_guard<std::mutex> ReadGuard;
-        typedef std::lock_guard<std::mutex> WriteGuard;
+        typedef std::shared_mutex LockType;
+        typedef std::shared_lock<std::shared_mutex> ReadGuard;
+        typedef std::unique_lock<std::shared_mutex> WriteGuard;
 
         static void Insert(T* o);
 
