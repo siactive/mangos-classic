@@ -2797,3 +2797,53 @@ bool World::IsMapUnlockedByContentPhase(uint32 mapId)
 
     return sWorld.getConfig(CONFIG_UINT32_CONTENT_PHASE) >= requiredPhase;
 }
+
+bool World::IsVendorItemUnlockedByContentPhase(ItemPrototype const* proto)
+{
+    if (!proto)
+        return false;
+
+    uint32 const phase = sWorld.getConfig(CONFIG_UINT32_CONTENT_PHASE);
+
+    // Honor Rank PvP rewards (RequiredHonorRank = PvP rank + 4; Rank 7 = 11 .. Rank 14 = 18)
+    if (proto->RequiredHonorRank >= 11 && proto->RequiredHonorRank <= 14 &&
+        proto->Quality == ITEM_QUALITY_RARE && proto->RequiredLevel >= 58)
+    {
+        // Original Patch 1.4 R7-10 blue sets (16xxx/17xxx, ilvl 63) in Phases 1-3,
+        // replaced by Patch 1.11 revamped R7-10 sets (228xx/232xx/233xx, ilvl 66-71) in Phase 4.
+        return proto->ItemId < 20000 ? (phase < 4) : (phase >= 4);
+    }
+
+    if (proto->RequiredHonorRank == 16 || proto->RequiredHonorRank == 17)
+        return phase >= 2; // R12-13 Epic PvP armor sets unlock in Phase 2 (BWL/ZG)
+
+    if (proto->RequiredHonorRank == 18)
+    {
+        // Patch 1.11 added R14 caster/healer/fast-OH weapons (23451-23456, 23464-23469) unlock in Phase 4;
+        // original 30 R14 weapons (12584, 16345, 188xx) unlock in Phase 2.
+        return proto->ItemId >= 23451 ? (phase >= 4) : (phase >= 2);
+    }
+
+    // Battleground reputation rewards gated to their Blizz-like patch eras
+    switch (proto->ItemId)
+    {
+        // WSG Exalted Epic Bracers (Patch 1.6 / BWL -> Phase 2)
+        case 19578: case 19580: case 19581: // Berserker Bracers (60/50/40)
+        case 19582: case 19583: case 19584: // Windtalker's Wristguards (60/50/40)
+        case 19587: case 19589: case 19590: // Forest Stalker's Bracers (60/50/40)
+        case 19595: case 19596: case 19597: // Dryad's Wrist Bindings (60/50/40)
+            return phase >= 2;
+
+        // AV Exalted Don Rodrigo's Band (Patch 1.9 / AQ -> Phase 3)
+        case 21563:
+            return phase >= 3;
+
+        // WSG Exalted Epic Leggings (Patch 1.11 / Naxxramas -> Phase 4)
+        case 22651: case 22673: case 22676: case 22740: case 22741: case 22747: // Outrider's (Horde)
+        case 22672: case 22748: case 22749: case 22750: case 22752: case 22753: // Sentinel's (Alliance)
+            return phase >= 4;
+
+        default:
+            return true;
+    }
+}

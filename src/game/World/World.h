@@ -50,6 +50,7 @@ class WorldSession;
 class Player;
 class QueryResult;
 class WorldSocket;
+struct ItemPrototype;
 
 // ServerMessages.dbc
 enum ServerMessageType
@@ -549,6 +550,7 @@ class World
         bool IsFFAPvPRealm() const { return getConfig(CONFIG_UINT32_GAME_TYPE) == REALM_TYPE_FFA_PVP; }
 
         static bool IsMapUnlockedByContentPhase(uint32 mapId);
+        static bool IsVendorItemUnlockedByContentPhase(ItemPrototype const* proto);
 
         void KickAll(bool save);
         void KickAllLess(AccountTypes sec);

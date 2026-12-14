@@ -43,7 +43,7 @@ All new `mangosd.conf` settings default to **upstream-compatible behavior** (`0`
 
 ## 2. Gameplay & World Features
 
-- **Raid Content Phasing (`ContentPhase`):** Gates raid/dungeon content cleanly across 4 phases (`1` = MC/Ony/DM, `2` = +BWL/ZG, `3` = +AQ20/40, `4` = +Naxx); GMs bypass, supports `.reload config`.
+- **Raid & PvP Content Phasing (`ContentPhase`):** Gates raids and Honor/BG vendor rewards cleanly across 4 phases (`1` = MC/Ony/DM + original Patch 1.4 `16xxx` R7–10 blue sets, `2` = +BWL/ZG + R12–13 epics / original R14 weapons / WSG Epic Bracers, `3` = +AQ20/40 + AV *Don Rodrigo's Band*, `4` = +Naxx + Patch 1.11 R7–10 revamp / `234xx` R14 caster & fast-OH weapons / WSG Epic Leggings); supports live `.reload config` (paired with `sql/custom/pvp_content_phase_vendors.sql`).
 - **Free Talent Respecs (`NoResetTalentsCost`):** Optional zero-cost player and pet talent resets.
 - **Dynamic Overworld Creature & Resource Respawn Scaling:**
   - Scales normal/elite creature respawn and corpse cleanup by nearby player+bot density (`DynamicRespawn.*`, `Rate.Creature.Respawn`), excluding rares, world bosses, instances, and guards.

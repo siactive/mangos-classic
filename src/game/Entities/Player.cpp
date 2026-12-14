@@ -17740,6 +17740,9 @@ void Player::InitDisplayIds()
 
 bool Player::CanSeeVendorItem(Creature const* vendor, VendorItem const* vendorItem, ItemPrototype const* proto) const
 {
+    if (!World::IsVendorItemUnlockedByContentPhase(proto))
+        return false;
+
     if (IsGameMaster())
         return true;
 

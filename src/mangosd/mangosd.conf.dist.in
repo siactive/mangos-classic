@@ -1824,7 +1824,11 @@ Dummy.Debug2 = 0
 #   mmap.preload = 1          (required for AiPlayerbot.SenseThreads > 0)
 #
 #    ContentPhase
-#        Progression gate for raid/dungeon content (1=MC/Ony/DM, 2=+BWL/ZG, 3=+AQ20/40, 4=+Naxx).
+#        Progression gate for raid content and PvP Honor/BG vendor rewards:
+#          1 = MC/Ony/DM; original 1.4 R7-10 blue sets (16xxx); R12-14 & post-1.5 BG epics locked
+#          2 = +BWL/ZG; +R12-13 epics, original R14 weapons, WSG Exalted Epic Bracers
+#          3 = +AQ20/40; +AV Don Rodrigo's Band
+#          4 = +Naxxramas; R7-10 swapped to 1.11 sets, +1.11 R14 caster/fast-OH weapons, +WSG Exalted Epic Leggings
 #        Supports live `.reload config`. Default: 4
 #
 #    NoResetTalentsCost
