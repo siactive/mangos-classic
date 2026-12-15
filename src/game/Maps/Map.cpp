@@ -1025,9 +1025,10 @@ void Map::Update(const uint32& t_diff)
                         // - The bot is playing with a real player
                         // - The bot is in a battleground
                         // - The bot is in combat
+                        // - The bot is in a dungeon or raid
                         if ((plr->GetPlayerbotAI() && plr->GetPlayerbotAI()->HasRealPlayerMaster()) ||
                             plr->InBattleGroundQueue() || plr->InBattleGround() ||
-                            plr->IsInCombat())
+                            plr->IsInCombat() || IsDungeon())
                         {
                             shouldUpdateBot = true;
                         }
@@ -1279,9 +1280,10 @@ void Map::Update(const uint32& t_diff)
                         // - The bot is playing with a real player
                         // - The bot is in a battleground
                         // - The bot is in combat
+                        // - The bot is in a dungeon or raid
                         if ((plr->GetPlayerbotAI() && plr->GetPlayerbotAI()->HasRealPlayerMaster()) ||
                             plr->InBattleGroundQueue() || plr->InBattleGround() ||
-                            plr->IsInCombat())
+                            plr->IsInCombat() || IsDungeon())
                         {
                             shouldUpdateBot = true;
                         }
@@ -1349,8 +1351,8 @@ void Map::Update(const uint32& t_diff)
             continue;
 
 #ifdef ENABLE_PLAYERBOTS
-        // For non-players only load the grid
-        if (!sPlayerbotAIConfig.disableBotOptimizations && !player->isRealPlayer())
+        // For non-players outside dungeons/raids only load the grid
+        if (!sPlayerbotAIConfig.disableBotOptimizations && !player->isRealPlayer() && !IsDungeon())
         {
             if (!useParallelSense)
             {

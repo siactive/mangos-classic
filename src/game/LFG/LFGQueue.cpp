@@ -71,152 +71,171 @@ void LFGQueue::Update()
         uint32 diff = (now - previously).count();
         previously = now;
 
-        if (m_queuedGroups.empty() && m_queuedPlayers.empty())
         {
-            std::this_thread::sleep_for(std::chrono::milliseconds(500));
-            continue;
-        }
+            std::lock_guard<std::recursive_mutex> lock(m_lock);
 
-        // Iterate over QueuedPlayersMap to update players timers and remove offline/disconnected players.
-        for (auto itr = m_queuedPlayers.begin(); itr != m_queuedPlayers.end();)
-        {
-            itr->second.timeInLFG += diff;
-
-            // Update player timer and give him queue priority.
-            if (itr->second.timeInLFG >= (30 * MINUTE * IN_MILLISECONDS))
-                itr->second.hasQueuePriority = true;
-
-            // if matchmaking enabled, ignore talents after some time (default 5 min)
-            if (sWorld.getConfig(CONFIG_BOOL_LFG_MATCHMAKING) && itr->second.timeInLFG >= (sWorld.getConfig(CONFIG_UINT32_LFG_MATCHMAKING_TIMER) * IN_MILLISECONDS))
+            if (!m_queuedGroups.empty() || !m_queuedPlayers.empty())
             {
-                itr->second.rolePriority.clear();
-                itr->second.CalculateRoles((Classes)itr->second.playerClass);
-            }
-
-            ++itr;
-        }
-
-        if (!m_queuedGroups.empty())
-        {
-            // Iterate over QueuedGroupsMap to fill groups with roles they're missing.
-            for (QueuedGroupsMap::iterator qGroup = m_queuedGroups.begin(); qGroup != m_queuedGroups.end();)
-            {
-                // Remove group from queue if it has been filled by players manually inviting.
-                // We fill 1 group per update since removing it from the queue invalidates
-                // the iterator and we can save on performance a little.
-                // Iterate over QueuedPlayersMap to find suitable player to join group
-                QueuedPlayersMap::iterator next = m_queuedPlayers.begin();
-                for (QueuedPlayersMap::iterator qPlayer = next; next != m_queuedPlayers.end(); qPlayer = next)
+                // Iterate over QueuedPlayersMap to update players timers and remove offline/disconnected players.
+                for (auto itr = m_queuedPlayers.begin(); itr != m_queuedPlayers.end();)
                 {
-                    // Pre-increment iterator here since FindRoleToGroup() may remove qPlayer
-                    // from the map
-                    ++next;
+                    itr->second.timeInLFG += diff;
 
-                    // Check here that players team and areaId they're in queue are same
-                    if (qPlayer->second.team == qGroup->second.team &&
-                        qPlayer->second.areaId == qGroup->second.areaId)
+                    // Update player timer and give him queue priority.
+                    if (itr->second.timeInLFG >= (30 * MINUTE * IN_MILLISECONDS))
+                        itr->second.hasQueuePriority = true;
+
+                    // if matchmaking enabled, ignore talents after some time (default 5 min)
+                    if (sWorld.getConfig(CONFIG_BOOL_LFG_MATCHMAKING) && itr->second.timeInLFG >= (sWorld.getConfig(CONFIG_UINT32_LFG_MATCHMAKING_TIMER) * IN_MILLISECONDS))
                     {
-                        bool groupFound = false;
-                        // Find any role that this player matches and that the group requires. If none,
-                        // then continue onto the next group.
-                        for (LfgRoles role : PotentialRoles)
+                        itr->second.rolePriority.clear();
+                        itr->second.CalculateRoles((Classes)itr->second.playerClass);
+                    }
+
+                    ++itr;
+                }
+
+                if (!m_queuedGroups.empty())
+                {
+                    // Iterate over QueuedGroupsMap to fill groups with roles they're missing.
+                    for (QueuedGroupsMap::iterator qGroup = m_queuedGroups.begin(); qGroup != m_queuedGroups.end();)
+                    {
+                        // Remove group from queue if it has been filled by players manually inviting.
+                        // We fill 1 group per update since removing it from the queue invalidates
+                        // the iterator and we can save on performance a little.
+                        // Iterate over QueuedPlayersMap to find suitable player to join group
+                        QueuedPlayersMap::iterator next = m_queuedPlayers.begin();
+                        for (QueuedPlayersMap::iterator qPlayer = next; next != m_queuedPlayers.end(); qPlayer = next)
                         {
-                            if (!(qPlayer->second.roleMask & role))
+                            // Pre-increment iterator here since FindRoleToGroup() may remove qPlayer
+                            // from the map
+                            ++next;
+
+                            // Check here that players team and areaId they're in queue are same
+                            if (qPlayer->second.team == qGroup->second.team &&
+                                qPlayer->second.areaId == qGroup->second.areaId)
+                            {
+                                bool groupFound = false;
+                                // Find any role that this player matches and that the group requires. If none,
+                                // then continue onto the next group.
+                                for (LfgRoles role : PotentialRoles)
+                                {
+                                    if (!(qPlayer->second.roleMask & role))
+                                        continue;
+
+                                    if ((role & qGroup->second.availableRoles) == role && FindRoleToGroup(qPlayer->first, qGroup->first, role))
+                                    {
+                                        groupFound = true;
+                                        break;
+                                    }
+                                }
+
+                                // If we found a group and it's now full, break. If it's not full,
+                                // go onto the next player and maybe they can fill it.
+                                if (groupFound && qGroup->second.playerCount == 5)
+                                {
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (qGroup->second.playerCount == 5)
+                        {
+                            RemoveGroupFromQueue(qGroup->first, GROUP_SYSTEM_LEAVE);
+                            break;
+                        }
+
+                        // Update group timer. After each 5 minutes group will be broadcasted they're still waiting more members.
+                        if (qGroup->second.groupTimer <= diff)
+                        {
+                            qGroup->second.groupTimer = 5 * MINUTE * IN_MILLISECONDS;
+
+                            sWorld.GetMessager().AddMessage([groupId = qGroup->first](World* world)
+                            {
+                                Group* group = sObjectMgr.GetGroupById(groupId);
+                                if (!group)
+                                    return;
+
+                                WorldPacket data;
+                                LFGMgr::BuildInProgressPacket(data);
+
+                                group->BroadcastPacket(data, true);
+                            });
+                        }
+                        else
+                        {
+                            qGroup->second.groupTimer -= diff;
+                        }
+
+                        ++qGroup;
+                    }
+                }
+
+                // Pick 2 compatible players and form a starter group, inserting it into the group queue.
+                if (m_queuedPlayers.size() >= m_groupSize)
+                {
+                    bool formedGroup = false;
+                    static constexpr bool priorityPasses[] = { true, false };
+                    for (bool checkPriority : priorityPasses)
+                    {
+                        for (QueuedPlayersMap::iterator leader = m_queuedPlayers.begin(); leader != m_queuedPlayers.end(); ++leader)
+                        {
+                            if (leader->second.hasQueuePriority != checkPriority)
                                 continue;
 
-                            if ((role & qGroup->second.availableRoles) == role && FindRoleToGroup(qPlayer->first, qGroup->first, role))
+                            std::list<ObjectGuid> playersInArea;
+                            FindInArea(playersInArea, leader->second.areaId, leader->second.team, leader->first);
+
+                            // 4 players + the leader
+                            if (!playersInArea.empty() && playersInArea.size() >= m_groupSize - 1)
                             {
-                                groupFound = true;
+                                ObjectGuid leaderGuid = leader->first;
+                                ObjectGuid memberGuid = playersInArea.front();
+                                uint32 areaId = leader->second.areaId;
+
+                                RemovePlayerFromQueue(leaderGuid, PLAYER_SYSTEM_LEAVE);
+                                RemovePlayerFromQueue(memberGuid, PLAYER_SYSTEM_LEAVE);
+
+                                sWorld.GetMessager().AddMessage([leaderGuid, memberGuid, areaId](World* world)
+                                {
+                                    Player* leader = sObjectMgr.GetPlayer(leaderGuid);
+                                    Player* member = sObjectMgr.GetPlayer(memberGuid);
+                                    if (!leader || !member || !leader->GetSession() || !member->GetSession() || leader->GetGroup() || member->GetGroup())
+                                        return;
+
+                                    WorldPacket data;
+                                    LFGMgr::BuildMemberAddedPacket(data, member->GetObjectGuid());
+
+                                    leader->GetSession()->SendPacket(data);
+
+                                    Group* newQueueGroup = new Group;
+                                    if (!newQueueGroup->IsCreated())
+                                    {
+                                        if (newQueueGroup->Create(leader->GetObjectGuid(), leader->GetName()))
+                                            sObjectMgr.AddGroup(newQueueGroup);
+                                        else
+                                        {
+                                            // should never be reached for a newly created group
+                                            MANGOS_ASSERT(false);
+                                        }
+                                    }
+
+                                    // Add member to the group. Leader is already added upon creation of group.
+                                    newQueueGroup->AddMember(member->GetObjectGuid(), member->GetName(), GROUP_LFG);
+
+                                    // Add this new group to GroupQueue now and remove players from PlayerQueue - there will be a moment in time when the group isnt in queue
+                                    sLFGMgr.AddToQueue(leader, areaId);
+                                });
+
+                                formedGroup = true;
                                 break;
                             }
                         }
 
-                        // If we found a group and it's now full, break. If it's not full,
-                        // go onto the next player and maybe they can fill it.
-                        if (groupFound && qGroup->second.playerCount == 5)
-                        {
+                        if (formedGroup)
                             break;
-                        }
                     }
                 }
-
-                if (qGroup->second.playerCount == 5)
-                {
-                    RemoveGroupFromQueue(qGroup->first, GROUP_SYSTEM_LEAVE);
-                    break;
-                }
-
-                // Update group timer. After each 5 minutes group will be broadcasted they're still waiting more members.
-                if (qGroup->second.groupTimer <= diff)
-                {
-                    qGroup->second.groupTimer = 5 * MINUTE * IN_MILLISECONDS;
-
-                    sWorld.GetMessager().AddMessage([groupId = qGroup->first](World* world)
-                    {
-                        Group* group = sObjectMgr.GetGroupById(groupId);
-
-                        WorldPacket data;
-                        LFGMgr::BuildInProgressPacket(data);
-
-                        group->BroadcastPacket(data, true);
-                    });
-                }
-                else
-                {
-                    qGroup->second.groupTimer -= diff;
-                }
-
-                ++qGroup;
-            }
-        }
-
-        // Pick first 2 players and form group out of them also inserting them into queue as group.
-        if (m_queuedPlayers.size() >= m_groupSize)
-        {
-            // Pick Leader as first target.
-            QueuedPlayersMap::iterator leader = m_queuedPlayers.begin();
-
-            std::list<ObjectGuid> playersInArea;
-            FindInArea(playersInArea, leader->second.areaId, leader->second.team, leader->first);
-
-            // 4 players + the leader
-            if (playersInArea.size() >= m_groupSize - 1)
-            {
-                ObjectGuid leaderGuid = leader->first;
-                ObjectGuid memberGuid = playersInArea.front();
-                uint32 areaId = leader->second.areaId;
-
-                RemovePlayerFromQueue(leaderGuid, PLAYER_SYSTEM_LEAVE);
-                RemovePlayerFromQueue(memberGuid, PLAYER_SYSTEM_LEAVE);
-
-                sWorld.GetMessager().AddMessage([leaderGuid, memberGuid, areaId](World* world)
-                {
-                    Player* leader = sObjectMgr.GetPlayer(leaderGuid);
-                    Player* member = sObjectMgr.GetPlayer(memberGuid);
-
-                    WorldPacket data;
-                    LFGMgr::BuildMemberAddedPacket(data, member->GetObjectGuid());
-
-                    leader->GetSession()->SendPacket(data);
-
-                    Group* newQueueGroup = new Group;
-                    if (!newQueueGroup->IsCreated())
-                    {
-                        if (newQueueGroup->Create(leader->GetObjectGuid(), leader->GetName()))
-                            sObjectMgr.AddGroup(newQueueGroup);
-                        else
-                        {
-                            // should never be reached for a newly created group
-                            MANGOS_ASSERT(false);
-                        }
-                    }
-
-                    // Add member to the group. Leader is already added upon creation of group.
-                    newQueueGroup->AddMember(member->GetObjectGuid(), member->GetName(), GROUP_LFG);
-
-                    // Add this new group to GroupQueue now and remove players from PlayerQueue - there will be a moment in time when the group isnt in queue
-                    sLFGMgr.AddToQueue(leader, areaId);
-                });
             }
         }
 
@@ -226,16 +245,19 @@ void LFGQueue::Update()
 
 bool LFGQueue::IsPlayerInQueue(ObjectGuid const& plrGuid) const
 {
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     return m_queuedPlayers.find(plrGuid) != m_queuedPlayers.end();
 }
 
 bool LFGQueue::IsGroupInQueue(uint32 groupId) const
 {
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     return m_queuedGroups.find(groupId) != m_queuedGroups.end();
 }
 
 void LFGQueue::UpdateGroup(LFGGroupQueueInfo const& groupInfo, bool join, ObjectGuid playerGuid, uint32 groupId)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     auto itr = m_queuedGroups.find(groupId);
     if (itr == m_queuedGroups.end())
         return; // already removed
@@ -251,11 +273,14 @@ void LFGQueue::UpdateGroup(LFGGroupQueueInfo const& groupInfo, bool join, Object
 
 void LFGQueue::AddGroup(LFGGroupQueueInfo const& groupInfo, uint32 groupId)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     m_queuedGroups[groupId] = groupInfo;
 
     sWorld.GetMessager().AddMessage([groupId = groupId, areaId = groupInfo.areaId](World* world)
     {
         Group* group = sObjectMgr.GetGroupById(groupId);
+        if (!group)
+            return;
 
         WorldPacket data;
         LFGMgr::BuildSetQueuePacket(data, areaId, MEETINGSTONE_STATUS_JOINED_QUEUE);
@@ -266,11 +291,14 @@ void LFGQueue::AddGroup(LFGGroupQueueInfo const& groupInfo, uint32 groupId)
 
 void LFGQueue::AddPlayer(LFGPlayerQueueInfo const& playerInfo, ObjectGuid playerGuid)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     m_queuedPlayers[playerGuid] = playerInfo;
 
     sWorld.GetMessager().AddMessage([playerGuid, areaId = playerInfo.areaId](World* world)
     {
         Player* player = sObjectMgr.GetPlayer(playerGuid);
+        if (!player || !player->GetSession())
+            return;
 
         player->GetSession()->SendMeetingstoneSetqueue(areaId, MEETINGSTONE_STATUS_JOINED_QUEUE);
     });
@@ -297,7 +325,7 @@ bool LFGQueue::FindRoleToGroup(ObjectGuid playerGuid, uint32 groupId, LfgRoles r
     if (qGroup != m_queuedGroups.end() && qPlayer != m_queuedPlayers.end())
     {
         bool queueTimePriority = qPlayer->second.hasQueuePriority;
-        bool classPriority = qPlayer->second.GetRolePriority(role);
+        LfgRolePriority classPriority = qPlayer->second.GetRolePriority(role);
         // Iterate over QueuedPlayersMap to find if players have been longer in Queue.
         for (auto& itr : m_queuedPlayers)
         {
@@ -312,7 +340,7 @@ bool LFGQueue::FindRoleToGroup(ObjectGuid playerGuid, uint32 groupId, LfgRoles r
             if ((itr.second.roleMask & role) == role)
             {
                 bool otherTimePriority = itr.second.hasQueuePriority;
-                bool otherClassPriority = itr.second.GetRolePriority(role);
+                LfgRolePriority otherClassPriority = itr.second.GetRolePriority(role);
                 bool otherLongerInQueue = itr.second.timeInLFG > qPlayer->second.timeInLFG;
 
                 // Another player is more valuable in this role, they have priority
@@ -373,6 +401,8 @@ bool LFGQueue::FindRoleToGroup(ObjectGuid playerGuid, uint32 groupId, LfgRoles r
         {
             Group* group = sObjectMgr.GetGroupById(groupId);
             Player* player = sObjectMgr.GetPlayer(playerGuid);
+            if (!group || !player)
+                return;
 
             WorldPacket data;
             LFGMgr::BuildMemberAddedPacket(data, playerGuid);
@@ -391,6 +421,7 @@ bool LFGQueue::FindRoleToGroup(ObjectGuid playerGuid, uint32 groupId, LfgRoles r
 
 void LFGQueue::RemovePlayerFromQueue(ObjectGuid playerGuid, PlayerLeaveMethod leaveMethod)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     auto itr = m_queuedPlayers.find(playerGuid);
     if (itr != m_queuedPlayers.end())
     {
@@ -419,6 +450,7 @@ void LFGQueue::RemovePlayerFromQueue(ObjectGuid playerGuid, PlayerLeaveMethod le
 
 void LFGQueue::RemoveGroupFromQueue(uint32 groupId, GroupLeaveMethod leaveMethod)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     QueuedGroupsMap::iterator iter = m_queuedGroups.find(groupId);
 
     if (iter != m_queuedGroups.end())
@@ -455,16 +487,19 @@ void LFGQueue::RemoveGroupFromQueue(uint32 groupId, GroupLeaveMethod leaveMethod
 
 void LFGQueue::RestoreOfflinePlayer(ObjectGuid playerGuid)
 {
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     auto itr = m_offlinePlayers.find(playerGuid);
 
     if (itr != m_offlinePlayers.end())
     {
+        uint32 const areaId = itr->second.areaId;
         m_queuedPlayers[playerGuid] = itr->second;
         m_offlinePlayers.erase(itr);
-        sWorld.GetMessager().AddMessage([playerGuid, areaId = itr->second.areaId](World* world)
+        sWorld.GetMessager().AddMessage([playerGuid, areaId](World* world)
         {
             if (Player* player = sObjectMgr.GetPlayer(playerGuid))
-                player->GetSession()->SendMeetingstoneSetqueue(areaId, MEETINGSTONE_STATUS_JOINED_QUEUE);
+                if (player->GetSession())
+                    player->GetSession()->SendMeetingstoneSetqueue(areaId, MEETINGSTONE_STATUS_JOINED_QUEUE);
         });
     }
     else
@@ -472,7 +507,8 @@ void LFGQueue::RestoreOfflinePlayer(ObjectGuid playerGuid)
         sWorld.GetMessager().AddMessage([playerGuid](World* world)
         {
             if (Player* player = sObjectMgr.GetPlayer(playerGuid))
-                player->GetSession()->SendMeetingstoneSetqueue(0, MEETINGSTONE_STATUS_NONE);
+                if (player->GetSession())
+                    player->GetSession()->SendMeetingstoneSetqueue(0, MEETINGSTONE_STATUS_NONE);
         });
     }
 }
@@ -480,6 +516,10 @@ void LFGQueue::RestoreOfflinePlayer(ObjectGuid playerGuid)
 #ifdef ENABLE_PLAYERBOTS
 void LFGQueue::GetPlayerQueueInfo(LFGPlayerQueueInfo* info, ObjectGuid const& plrGuid)
 {
+    if (!info)
+        return;
+
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     QueuedPlayersMap::iterator iter = m_queuedPlayers.find(plrGuid);
     if (iter != m_queuedPlayers.end())
         *info = iter->second;
@@ -489,6 +529,10 @@ void LFGQueue::GetPlayerQueueInfo(LFGPlayerQueueInfo* info, ObjectGuid const& pl
 
 void LFGQueue::GetGroupQueueInfo(LFGGroupQueueInfo* info, uint32 groupId)
 {
+    if (!info)
+        return;
+
+    std::lock_guard<std::recursive_mutex> lock(m_lock);
     QueuedGroupsMap::iterator iter = m_queuedGroups.find(groupId);
     if (iter != m_queuedGroups.end())
         *info = iter->second;

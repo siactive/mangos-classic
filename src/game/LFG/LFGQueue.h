@@ -25,17 +25,19 @@
 #include "Globals/SharedDefines.h"
 #include "Multithreading/Messager.h"
 
+#include <mutex>
+
 class Player;
 
 struct LFGPlayerQueueInfo
 {
-    LfgRoles roleMask;
-    uint32 team;
-    uint32 areaId;
-    uint32 timeInLFG;
-    bool hasQueuePriority;
+    LfgRoles roleMask = PLAYER_ROLE_NONE;
+    uint32 team = 0;
+    uint32 areaId = 0;
+    uint32 timeInLFG = 0;
+    bool hasQueuePriority = false;
     std::string name;
-    uint8 playerClass;
+    uint8 playerClass = 0;
     std::list<std::pair<LfgRoles, LfgRolePriority>> rolePriority;
 
     void CalculateRoles(Classes playerClass);
@@ -45,12 +47,12 @@ struct LFGPlayerQueueInfo
 
 struct LFGGroupQueueInfo
 {
-    uint32 availableRoles;
-    uint32 dpsCount;
-    uint32 team;
-    uint32 areaId;
-    uint32 groupTimer;
-    uint32 playerCount;
+    uint32 availableRoles = 0;
+    uint32 dpsCount = 0;
+    uint32 team = 0;
+    uint32 areaId = 0;
+    uint32 groupTimer = 0;
+    uint32 playerCount = 0;
 };
 
 #ifdef ENABLE_PLAYERBOTS
@@ -107,6 +109,8 @@ class LFGQueue
         QueuedGroupsMap m_queuedGroups;
 
         Messager<LFGQueue> m_messager;
+
+        mutable std::recursive_mutex m_lock;
 
         uint32 m_groupSize = 5;
 

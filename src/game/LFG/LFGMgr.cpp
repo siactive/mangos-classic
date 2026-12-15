@@ -107,54 +107,68 @@ LfgRoles LFGMgr::CalculateRoles(Classes playerClass)
 
 LfgRolePriority LFGMgr::GetPriority(Classes playerClass, LfgRoles playerRoles)
 {
-    switch (playerRoles)
+    auto getSingleRolePriority = [playerClass](LfgRoles singleRole) -> LfgRolePriority
     {
-        case PLAYER_ROLE_TANK:
+        switch (singleRole)
         {
-            switch (playerClass)
+            case PLAYER_ROLE_TANK:
             {
-                case CLASS_DRUID:   return LFG_PRIORITY_NORMAL;
-                case CLASS_PALADIN: return LFG_PRIORITY_NORMAL;
-                case CLASS_WARRIOR: return LFG_PRIORITY_HIGH;
-                default:            return LFG_PRIORITY_NONE;
-            }
-            break;
-        }
-
-        case PLAYER_ROLE_HEALER:
-        {
-            switch (playerClass)
-            {
-                case CLASS_DRUID:   return LFG_PRIORITY_HIGH;
-                case CLASS_PALADIN: return LFG_PRIORITY_HIGH;
-                case CLASS_PRIEST:  return LFG_PRIORITY_HIGH;
-                case CLASS_SHAMAN:  return LFG_PRIORITY_HIGH;
-                default:            return LFG_PRIORITY_NONE;
+                switch (playerClass)
+                {
+                    case CLASS_DRUID:   return LFG_PRIORITY_NORMAL;
+                    case CLASS_PALADIN: return LFG_PRIORITY_NORMAL;
+                    case CLASS_WARRIOR: return LFG_PRIORITY_HIGH;
+                    default:            return LFG_PRIORITY_NONE;
+                }
             }
 
-            break;
-        }
-
-        case PLAYER_ROLE_DAMAGE:
-        {
-            switch (playerClass)
+            case PLAYER_ROLE_HEALER:
             {
-                case CLASS_DRUID:   return LFG_PRIORITY_NORMAL;
-                case CLASS_HUNTER:  return LFG_PRIORITY_HIGH;
-                case CLASS_MAGE:    return LFG_PRIORITY_HIGH;
-                case CLASS_PALADIN: return LFG_PRIORITY_NORMAL;
-                case CLASS_PRIEST:  return LFG_PRIORITY_LOW;
-                case CLASS_ROGUE:   return LFG_PRIORITY_HIGH;
-                case CLASS_SHAMAN:  return LFG_PRIORITY_NORMAL;
-                case CLASS_WARLOCK: return LFG_PRIORITY_HIGH;
-                case CLASS_WARRIOR: return LFG_PRIORITY_NORMAL;
-                default:            return LFG_PRIORITY_NONE;
+                switch (playerClass)
+                {
+                    case CLASS_DRUID:   return LFG_PRIORITY_HIGH;
+                    case CLASS_PALADIN: return LFG_PRIORITY_HIGH;
+                    case CLASS_PRIEST:  return LFG_PRIORITY_HIGH;
+                    case CLASS_SHAMAN:  return LFG_PRIORITY_HIGH;
+                    default:            return LFG_PRIORITY_NONE;
+                }
             }
 
-            break;
+            case PLAYER_ROLE_DAMAGE:
+            {
+                switch (playerClass)
+                {
+                    case CLASS_DRUID:   return LFG_PRIORITY_NORMAL;
+                    case CLASS_HUNTER:  return LFG_PRIORITY_HIGH;
+                    case CLASS_MAGE:    return LFG_PRIORITY_HIGH;
+                    case CLASS_PALADIN: return LFG_PRIORITY_NORMAL;
+                    case CLASS_PRIEST:  return LFG_PRIORITY_LOW;
+                    case CLASS_ROGUE:   return LFG_PRIORITY_HIGH;
+                    case CLASS_SHAMAN:  return LFG_PRIORITY_NORMAL;
+                    case CLASS_WARLOCK: return LFG_PRIORITY_HIGH;
+                    case CLASS_WARRIOR: return LFG_PRIORITY_NORMAL;
+                    default:            return LFG_PRIORITY_NONE;
+                }
+            }
+
+            default:
+                return LFG_PRIORITY_NONE;
         }
-        default:                    return LFG_PRIORITY_NONE;
+    };
+
+    LfgRolePriority highestPriority = LFG_PRIORITY_NONE;
+    static constexpr LfgRoles singleRoles[] = { PLAYER_ROLE_TANK, PLAYER_ROLE_HEALER, PLAYER_ROLE_DAMAGE };
+    for (LfgRoles role : singleRoles)
+    {
+        if ((playerRoles & role) == role)
+        {
+            LfgRolePriority const rolePriority = getSingleRolePriority(role);
+            if (rolePriority > highestPriority)
+                highestPriority = rolePriority;
+        }
     }
+
+    return highestPriority;
 }
 
 std::map<uint32, int32> LFGMgr::GetTalentTrees(Player* _player)
