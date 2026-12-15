@@ -830,13 +830,16 @@ namespace MMAP
         while (fgets(buf, 512, fp))
         {
             float p0[3], p1[3];
-            int mid, tx, ty;
+            int mid, tx, ty, dir = 1;
             float size;
-            if (10 != sscanf(buf, "%d %d,%d (%f %f %f) (%f %f %f) %f", &mid, &tx, &ty,
-                             &p0[0], &p0[1], &p0[2], &p1[0], &p1[1], &p1[2], &size))
+            int parsed = sscanf(buf, "%d %d,%d (%f %f %f) (%f %f %f) %f %d", &mid, &tx, &ty,
+                                &p0[0], &p0[1], &p0[2], &p1[0], &p1[1], &p1[2], &size, &dir);
+            if (parsed < 10)
                 continue;
+            if (parsed < 11)
+                dir = 1;
 
-            if (mapID == mid, tileX == tx, tileY == ty)
+            if (mapID == mid && tileX == tx && tileY == ty)
             {
                 meshData.offMeshConnections.append(p0[1]);
                 meshData.offMeshConnections.append(p0[2]);
@@ -846,7 +849,7 @@ namespace MMAP
                 meshData.offMeshConnections.append(p1[2]);
                 meshData.offMeshConnections.append(p1[0]);
 
-                meshData.offMeshConnectionDirs.append(1);          // 1 - both direction, 0 - one sided
+                meshData.offMeshConnectionDirs.append(static_cast<unsigned char>(dir ? 1 : 0)); // 1 - both direction, 0 - one sided
                 meshData.offMeshConnectionRads.append(size);       // agent size equivalent
                 // can be used same way as polygon flags
                 meshData.offMeshConnectionsAreas.append((unsigned char)0xFF);
