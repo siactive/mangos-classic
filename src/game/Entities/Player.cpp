@@ -15377,7 +15377,11 @@ void Player::_LoadQuestStatus(std::unique_ptr<QueryResult> queryResult)
                 if (pQuest->HasSpecialFlag(QUEST_SPECIAL_FLAG_TIMED) && !GetQuestRewardStatus(quest_id) && questStatusData.m_status != QUEST_STATUS_NONE)
                 {
                     // A failed quest keeps its time in the quest log, but its timer does not run any more
-                    if (questStatusData.m_status != QUEST_STATUS_FAILED)
+                    if (questStatusData.m_status != QUEST_STATUS_FAILED
+#ifdef ENABLE_PLAYERBOTS
+                        && (isRealPlayer() || questStatusData.m_status != QUEST_STATUS_COMPLETE)
+#endif
+                        )
                     {
                         AddTimedQuest(quest_id);
 

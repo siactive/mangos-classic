@@ -75,26 +75,44 @@ void AutoCompleteBotEscortQuest(Player* player, const Quest* quest, Creature* so
     // Ensure escort quests with scripted ambush-kill objectives (which won't spawn when
     // the escort is skipped) also reach QUEST_STATUS_COMPLETE for autonomous bots, while
     // leaving item-delivery quests untouched so CanRewardQuest item checks remain valid.
-    if (!quest->HasSpecialFlag(QUEST_SPECIAL_FLAG_DELIVER))
+    // Also clear any active quest timer (e.g. timed escorts like Mist) once complete so
+    // bots don't fail the quest on the walk back to the turn-in NPC.
+    auto finalizeParticipant = [quest, questId](Player* participant)
     {
-        auto completeIfIncomplete = [questId](Player* participant)
-        {
-            if (participant && !participant->isRealPlayer() && participant->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE)
-                participant->CompleteQuest(questId);
-        };
+        if (!participant || participant->isRealPlayer())
+            return;
 
-        if (Group* group = player->GetGroup())
+        if (!quest->HasSpecialFlag(QUEST_SPECIAL_FLAG_DELIVER) && participant->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE)
+            participant->CompleteQuest(questId);
+
+        if (quest->HasSpecialFlag(QUEST_SPECIAL_FLAG_TIMED) && participant->GetQuestStatus(questId) == QUEST_STATUS_COMPLETE)
         {
-            for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+            participant->RemoveTimedQuest(questId);
+            QuestStatusMap& statusMap = participant->getQuestStatusMap();
+            auto itr = statusMap.find(questId);
+            if (itr != statusMap.end())
             {
-                if (Player* member = itr->getSource())
-                    if (member->IsAtGroupRewardDistance(source) && !member->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_GHOST))
-                        completeIfIncomplete(member);
+                itr->second.m_timer = 0;
+                if (itr->second.uState != QUEST_NEW)
+                    itr->second.uState = QUEST_CHANGED;
             }
+            uint16 const logSlot = participant->FindQuestSlot(questId);
+            if (logSlot < MAX_QUEST_LOG_SIZE)
+                participant->SetQuestSlotTimer(logSlot, 0);
         }
-        else
-            completeIfIncomplete(player);
+    };
+
+    if (Group* group = player->GetGroup())
+    {
+        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        {
+            if (Player* member = itr->getSource())
+                if (member->IsAtGroupRewardDistance(source) && !member->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_GHOST))
+                    finalizeParticipant(member);
+        }
     }
+    else
+        finalizeParticipant(player);
 }
 
 BotEscortCreatureStateGuard::BotEscortCreatureStateGuard(Creature* creature)
