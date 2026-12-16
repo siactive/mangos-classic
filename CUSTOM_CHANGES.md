@@ -52,6 +52,9 @@ All new `mangosd.conf` settings default to **upstream-compatible behavior** (`0`
 - **Remote Bot Combat Updates (`BotRemoteCombatUpdateInterval`):** Keeps creatures fighting/evading bots and bot pets/totems updating at configurable intervals outside real-player range.
 - **World PvP Guard/Civilian Defense Hook:** `Creature::SendZoneUnderAttackMessage` fires on both `CreatureAI::EnterCombat` (guard/civilian aggro) and `guardAI::JustDied` (guard death), queueing under-attack alerts thread-safely into `PlayerBots` town defense.
 - **Multi-Tap Mineral Vein Skill-Ups:** `Spell::EffectOpenLock` grants gather skill-ups on refilled multi-tap `GAMEOBJECT_TYPE_CHEST` veins (`GetUseCount() > 0 && GetLootState() == GO_READY`) once per player until respawn (`IsInSkillupList`), and `Spell::SendLoot` transitions refilled `GO_READY` chest loot back to `GO_ACTIVATED` on open.
+- **Taxi Flight Local Chat Channels & World Threading:** `UpdateLocalChannels` dispatches updates safely onto the World thread via `sWorld.GetMessager()`, skips city-only channels, and snapshots/restores `General`/`LocalDefense`/`Trade - City` across taxi flights cleanly.
+- **Playerless Dungeon Bot Runtime & One-Way Off-Mesh Drops:** `Map::Update` keeps full bot AI and nearby cells updating in `IsDungeon()` maps even without real players; `TerrainBuilder::loadOffMeshConnections` supports optional 1-way `dir` (`0`/`1`) with Wailing Caverns (`43`) and Maraudon (`349`) drops in `contrib/extractor_scripts/offmesh.txt`.
+- **Bot 5/hr Instance Cap Exemption:** Under `#ifdef ENABLE_PLAYERBOTS`, `PlayerbotAI` bots are exempted from shared `account_instances_entered` tracking while preserving the 5/hr limit for real player accounts.
 
 ---
 
@@ -70,6 +73,13 @@ All new `mangosd.conf` settings default to **upstream-compatible behavior** (`0`
 | [`#2`](https://github.com/siactive/mangos-classic/issues/2) | `74dbb7b36` | Allow gather skill-ups in `Spell::EffectOpenLock` on refilled multi-tap mineral veins (`GetUseCount() > 0 && GetLootState() == GO_READY`) once per player via `IsInSkillupList`, and transition `GO_READY` -> `GO_ACTIVATED` in `Spell::SendLoot`. |
 | [`#3`](https://github.com/siactive/mangos-classic/issues/3) | `3a23b6de6` | Guard `Player::UpdateAI` with `IsInWorld()` after `Player::Update` inside `Map::Update`. |
 | [`#4`](https://github.com/siactive/mangos-classic/issues/4) | `c20d90559` | Guard unloaded-grid relocations, join `AhBot` workers before `World` stops, and guard Windows hidden-console CLI input with `GetConsoleMode`. |
+| — | `2da502130` | Track `GAMEOBJECT_TYPE_FISHINGNODE` in `NeedsBotRespawnTracking` and resolve `TARGET_LOCATION_CASTER_FISHING_SPOT` via DB `skill_fishing_base_level` + first valid water/LoS spot. |
+| — | `d2bf68578` | Dispatch `UpdateLocalChannels` to the World thread and snapshot/restore local chat channels across taxi flights. |
+| — | `996887eef` | Add `World::IsVendorItemUnlockedByContentPhase` and enforce `ContentPhase` gating in `Player::CanSeeVendorItem` / `BuyItemFromVendor`. |
+| — | `1d36d5289` | Keep bot AI and nearby cells active in playerless `IsDungeon()` instances; add `std::recursive_mutex` + two-pass priority + null/UAF guards in `LFGQueue` and multi-bit role priority in `LFGMgr`. |
+| — | `fb5b95206` | Fix comma-operator filter in `TerrainBuilder::loadOffMeshConnections`, add 1-way `dir`, fix `PathFinder::findSmoothPath` (`newStartPos`/`newEndPos`), and add WC/Maraudon drops. |
+| — | `d0e235ada` | **Batch A:** Teleport master-following pets in `FollowMovementGenerator::Move` across `> 15y` Z-drops, `> 60y` detours, `PATHFIND_INCOMPLETE`, or multi-hop `> 10y` LoS trims once master lands. |
+| — | `c0491b373` | **Batch C:** Exempt `GetPlayerbotAI()` bots from shared account 5/hr instance caps (`CanEnterNewInstance`/`AddNewInstanceId`/DB timers) under `ENABLE_PLAYERBOTS`. |
 
 ---
 
