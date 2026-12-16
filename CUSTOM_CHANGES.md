@@ -82,6 +82,7 @@ All new `mangosd.conf` settings default to **upstream-compatible behavior** (`0`
 | — | `d0e235ada` | **Batch A:** Teleport master-following pets in `FollowMovementGenerator::Move` across `> 15y` Z-drops, `> 60y` detours, `PATHFIND_INCOMPLETE`, or multi-hop `> 10y` LoS trims once master lands. |
 | — | `c0491b373` | **Batch C:** Exempt `GetPlayerbotAI()` bots from shared account 5/hr instance caps (`CanEnterNewInstance`/`AddNewInstanceId`/DB timers) under `ENABLE_PLAYERBOTS`. |
 | — | `a740a85b3` | Re-send `MakeYouJoined` for built-in (`IsConstant()`) channels in `Channel::Join` and `Player::RestoreTaxiLocalChannels` to fix 1.12.1 taxi/manual `/join` desync; auto-complete `npc_escortAI`/`FollowerAI` quests for autonomous bots (`ENABLE_PLAYERBOTS`) with `BotEscortCreatureStateGuard` restoring NPC state cleanly. |
+| — | `4831276e1` | Clear `RemoveTimedQuest` + `m_timer = 0` + quest slot timer on auto-completed timed bot escorts (e.g., *Mist* `938`) and skip re-arming completed timed-quest timers for bots in `Player::_LoadQuestStatus`. |
 
 ---
 
