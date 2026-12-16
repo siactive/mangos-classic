@@ -20990,6 +20990,11 @@ bool Player::CanEnterNewInstance(uint32 instanceId)
     if (IsGameMaster())
         return true;
 
+#ifdef ENABLE_PLAYERBOTS
+    if (GetPlayerbotAI())
+        return true;
+#endif
+
     if (m_enteredInstances.find(instanceId) != m_enteredInstances.end())
         return true;
 
@@ -20999,12 +21004,22 @@ bool Player::CanEnterNewInstance(uint32 instanceId)
 // when instance was entered
 void Player::AddNewInstanceId(uint32 instanceId)
 {
+#ifdef ENABLE_PLAYERBOTS
+    if (GetPlayerbotAI())
+        return;
+#endif
+
     if (m_enteredInstances.find(instanceId) == m_enteredInstances.end())
         m_enteredInstances.emplace(instanceId, std::chrono::time_point_cast<std::chrono::milliseconds>(Clock::now() + std::chrono::hours(1)));
 }
 
 void Player::_LoadCreatedInstanceTimers()
 {
+#ifdef ENABLE_PLAYERBOTS
+    if (GetPlayerbotAI())
+        return;
+#endif
+
     //                                                     0          1
     auto queryResult = CharacterDatabase.PQuery("SELECT ExpireTime, InstanceId FROM account_instances_entered WHERE AccountId = '%u'", m_session->GetAccountId());
     if (queryResult)
@@ -21025,6 +21040,11 @@ void Player::_LoadCreatedInstanceTimers()
 
 void Player::_SaveNewInstanceIdTimer()
 {
+#ifdef ENABLE_PLAYERBOTS
+    if (GetPlayerbotAI())
+        return;
+#endif
+
     CharacterDatabase.PExecute("DELETE FROM account_instances_entered WHERE AccountId = '%u'", m_session->GetAccountId());
 
     if (m_enteredInstances.empty())
