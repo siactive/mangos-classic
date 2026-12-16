@@ -13,6 +13,9 @@
 #include "ScriptDevAIMgr.h"
 #include "include/sc_creature.h"
 #include "Entities/Player.h"
+#ifdef ENABLE_PLAYERBOTS
+#include "AI/ScriptDevAI/base/escort_ai.h"
+#endif
 
 #ifdef BUILD_SCRIPTDEV
 #include "system/ScriptLoader.h"
@@ -266,6 +269,10 @@ bool ScriptDevAIMgr::OnQuestAccept(Player* pPlayer, Creature* pCreature, const Q
         return false;
 
     pPlayer->GetPlayerMenu()->ClearMenus();
+
+#ifdef ENABLE_PLAYERBOTS
+    BotEscortCreatureStateGuard escortGuard(pCreature);
+#endif
 
     return pTempScript->pQuestAcceptNPC(pPlayer, pCreature, pQuest);
 }

@@ -47,6 +47,15 @@ class FollowerAI : public ScriptedAI
 
         bool AssistPlayerInCombat(Unit* who) override;
 
+#ifdef ENABLE_PLAYERBOTS
+        bool ConsumeBotAutoCompleted()
+        {
+            bool const was = m_botAutoCompleted;
+            m_botAutoCompleted = false;
+            return was;
+        }
+#endif
+
     protected:
         Player* GetLeaderForFollower();
 
@@ -59,6 +68,9 @@ class FollowerAI : public ScriptedAI
         uint32 m_followState;
 
         const Quest* m_questForFollow;                     // normally we have a quest
+#ifdef ENABLE_PLAYERBOTS
+        bool m_botAutoCompleted;
+#endif
 };
 
 #endif

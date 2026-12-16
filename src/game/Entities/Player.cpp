@@ -5002,6 +5002,10 @@ void Player::RestoreTaxiLocalChannels()
         if (!cMgr)
             return;
 
+        // Snapshot current channel pointers so built-in channels that stayed in m_channels
+        // (not migrated by UpdateLocalChannelsInternal) still re-send MakeYouJoined on landing.
+        std::unordered_set<Channel*> const channelsBefore(player->m_channels.begin(), player->m_channels.end());
+
         // Migrate any local channels still in m_channels before rejoining dropped ones.
         player->UpdateLocalChannelsInternal(destZone);
 
@@ -5033,8 +5037,14 @@ void Player::RestoreTaxiLocalChannels()
             for (Channel* ch : player->m_channels)
             {
                 if (ChatChannelsEntry const* entry = ch->GetChannelEntry())
+                {
                     if (entry->ChannelID == channelId)
+                    {
+                        if (channelsBefore.find(ch) != channelsBefore.end())
+                            ch->Join(player, "");
                         return;
+                    }
+                }
             }
 
             ChatChannelsEntry const* chEntry = GetChatChannelsEntryFor("", channelId);

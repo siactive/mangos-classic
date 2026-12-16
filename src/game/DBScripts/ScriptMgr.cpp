@@ -33,6 +33,9 @@
 #include "MotionGenerators/WaypointMovementGenerator.h"
 #include "Mails/Mail.h"
 #include "AI/ScriptDevAI/ScriptDevAIMgr.h"
+#ifdef ENABLE_PLAYERBOTS
+#include "AI/ScriptDevAI/base/escort_ai.h"
+#endif
 #include "Maps/InstanceData.h"
 #include "Entities/Object.h"
 #include "Entities/Transports.h"
@@ -2771,9 +2774,19 @@ bool ScriptAction::ExecuteDbscriptCommand(WorldObject* pSource, WorldObject* pTa
             else if (pTarget->GetTypeId() == TYPEID_UNIT)
                 static_cast<Unit*>(pSource)->AI()->SendAIEvent(AIEventType(m_script->sendAIEvent.eventType), nullptr, (Unit*)pTarget, m_script->sendAIEvent.value);
             else if (pSource->IsCreature() && pTarget->IsPlayer())
+            {
+#ifdef ENABLE_PLAYERBOTS
+                BotEscortCreatureStateGuard escortGuard(static_cast<Creature*>(pSource));
+#endif
                 static_cast<Unit*>(pSource)->AI()->ReceiveAIEvent(AIEventType(m_script->sendAIEvent.eventType), (Unit*)pTarget, (Unit*)pTarget, m_script->sendAIEvent.value);
+            }
             else if (pSource->IsPlayer() && pTarget->IsCreature())
+            {
+#ifdef ENABLE_PLAYERBOTS
+                BotEscortCreatureStateGuard escortGuard(static_cast<Creature*>(pTarget));
+#endif
                 static_cast<Unit*>(pTarget)->AI()->ReceiveAIEvent(AIEventType(m_script->sendAIEvent.eventType), (Unit*)pSource, (Unit*)pSource, m_script->sendAIEvent.value);
+            }
             break;
         }
         case SCRIPT_COMMAND_SET_FACING:                     // 36

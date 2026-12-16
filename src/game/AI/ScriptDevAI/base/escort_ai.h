@@ -59,6 +59,15 @@ struct npc_escortAI : public ScriptedAI
 
         uint32 GetCurrentWaypointPath() const override { return m_currentEscortWaypointPath; }
 
+#ifdef ENABLE_PLAYERBOTS
+        bool ConsumeBotAutoCompleted()
+        {
+            bool const was = m_botAutoCompleted;
+            m_botAutoCompleted = false;
+            return was;
+        }
+#endif
+
     protected:
         Player* GetPlayerForEscort() const { return m_creature->GetMap()->GetPlayer(m_playerGuid); }
         bool IsSD2EscortMovement(uint32 moveType) const;
@@ -85,6 +94,30 @@ struct npc_escortAI : public ScriptedAI
 
         uint32 m_waypointPathID;
         uint32 m_currentEscortWaypointPath;
+#ifdef ENABLE_PLAYERBOTS
+        bool m_botAutoCompleted;
+#endif
 };
+
+#ifdef ENABLE_PLAYERBOTS
+bool IsAutonomousBotEscortPlayer(Player const* player);
+void AutoCompleteBotEscortQuest(Player* player, const Quest* quest, Creature* source);
+
+class BotEscortCreatureStateGuard
+{
+    public:
+        explicit BotEscortCreatureStateGuard(Creature* creature);
+        ~BotEscortCreatureStateGuard();
+
+    private:
+        Creature* m_creature = nullptr;
+        bool m_armed = false;
+        uint32 m_savedFaction = 0;
+        uint32 m_savedTempFactionFlags = 0;
+        uint32 m_savedUnitFlags = 0;
+        uint32 m_savedNpcFlags = 0;
+        uint8 m_savedStandState = 0;
+};
+#endif
 
 #endif

@@ -11,6 +11,9 @@ EndScriptData */
 
 #include "AI/ScriptDevAI/include/sc_common.h"
 #include "follower_ai.h"
+#ifdef ENABLE_PLAYERBOTS
+#include "AI/ScriptDevAI/base/escort_ai.h"
+#endif
 
 const float MAX_PLAYER_DISTANCE = 100.0f;
 
@@ -27,6 +30,9 @@ FollowerAI::FollowerAI(Creature* creature, uint32 combatActions) : ScriptedAI(cr
     m_updateFollowTimer(2500),
     m_followState(STATE_FOLLOW_NONE),
     m_questForFollow(nullptr)
+#ifdef ENABLE_PLAYERBOTS
+    , m_botAutoCompleted(false)
+#endif
 {
 }
 
@@ -224,6 +230,16 @@ void FollowerAI::MovementInform(uint32 motionType, uint32 pointId)
 
 void FollowerAI::StartFollow(Player* leader, uint32 factionForFollower, const Quest* quest)
 {
+#ifdef ENABLE_PLAYERBOTS
+    m_botAutoCompleted = false;
+    if (leader && quest && IsAutonomousBotEscortPlayer(leader))
+    {
+        AutoCompleteBotEscortQuest(leader, quest, m_creature);
+        m_botAutoCompleted = true;
+        return;
+    }
+#endif
+
     if (m_creature->GetVictim())
     {
         debug_log("SD2: FollowerAI attempt to StartFollow while in combat.");

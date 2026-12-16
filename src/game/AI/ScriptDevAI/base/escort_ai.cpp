@@ -11,8 +11,12 @@ EndScriptData */
 
 #include "AI/ScriptDevAI/include/sc_common.h"
 #include "AI/ScriptDevAI/base/escort_ai.h"
+#include "AI/ScriptDevAI/base/follower_ai.h"
 #include "AI/ScriptDevAI/system/system.h"
 #include "MotionGenerators/WaypointManager.h"
+#ifdef ENABLE_PLAYERBOTS
+#include "playerbot/playerbot.h"
+#endif
 
 const float MAX_PLAYER_DISTANCE = 66.0f;
 
@@ -31,8 +35,124 @@ npc_escortAI::npc_escortAI(Creature* creature, uint32 combatActions) : ScriptedA
     m_canReturnToStart(false),
     m_waypointPathID(0),
     m_currentEscortWaypointPath(0)
+#ifdef ENABLE_PLAYERBOTS
+    , m_botAutoCompleted(false)
+#endif
 {
 }
+
+#ifdef ENABLE_PLAYERBOTS
+bool IsAutonomousBotEscortPlayer(Player const* player)
+{
+    if (!player || player->isRealPlayer())
+        return false;
+
+    if (PlayerbotAI* ai = player->GetPlayerbotAI())
+        if (ai->HasRealPlayerMaster())
+            return false;
+
+    if (Group const* group = player->GetGroup())
+    {
+        for (GroupReference const* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        {
+            if (Player const* member = itr->getSource())
+                if (member->isRealPlayer())
+                    return false;
+        }
+    }
+
+    return true;
+}
+
+void AutoCompleteBotEscortQuest(Player* player, const Quest* quest, Creature* source)
+{
+    if (!player || !quest || !source)
+        return;
+
+    uint32 const questId = quest->GetQuestId();
+    player->RewardPlayerAndGroupAtEventExplored(questId, source);
+
+    // Ensure escort quests with scripted ambush-kill objectives (which won't spawn when
+    // the escort is skipped) also reach QUEST_STATUS_COMPLETE for autonomous bots, while
+    // leaving item-delivery quests untouched so CanRewardQuest item checks remain valid.
+    if (!quest->HasSpecialFlag(QUEST_SPECIAL_FLAG_DELIVER))
+    {
+        auto completeIfIncomplete = [questId](Player* participant)
+        {
+            if (participant && !participant->isRealPlayer() && participant->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE)
+                participant->CompleteQuest(questId);
+        };
+
+        if (Group* group = player->GetGroup())
+        {
+            for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+            {
+                if (Player* member = itr->getSource())
+                    if (member->IsAtGroupRewardDistance(source) && !member->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_GHOST))
+                        completeIfIncomplete(member);
+            }
+        }
+        else
+            completeIfIncomplete(player);
+    }
+}
+
+BotEscortCreatureStateGuard::BotEscortCreatureStateGuard(Creature* creature)
+{
+    if (!creature || !creature->AI())
+        return;
+
+    if (auto* escort = dynamic_cast<npc_escortAI*>(creature->AI()))
+    {
+        if (escort->HasEscortState(STATE_ESCORT_ESCORTING))
+            return;
+        escort->ConsumeBotAutoCompleted();
+    }
+    else if (auto* follower = dynamic_cast<FollowerAI*>(creature->AI()))
+    {
+        if (follower->HasFollowState(STATE_FOLLOW_INPROGRESS))
+            return;
+        follower->ConsumeBotAutoCompleted();
+    }
+    else
+        return;
+
+    m_creature = creature;
+    m_armed = true;
+    m_savedFaction = creature->GetFaction();
+    m_savedTempFactionFlags = creature->GetTemporaryFactionFlags();
+    m_savedUnitFlags = creature->GetUInt32Value(UNIT_FIELD_FLAGS);
+    m_savedNpcFlags = creature->GetUInt32Value(UNIT_NPC_FLAGS);
+    m_savedStandState = creature->getStandState();
+}
+
+BotEscortCreatureStateGuard::~BotEscortCreatureStateGuard()
+{
+    if (!m_armed || !m_creature || !m_creature->AI())
+        return;
+
+    bool autoCompleted = false;
+    if (auto* escort = dynamic_cast<npc_escortAI*>(m_creature->AI()))
+        autoCompleted = escort->ConsumeBotAutoCompleted();
+    else if (auto* follower = dynamic_cast<FollowerAI*>(m_creature->AI()))
+        autoCompleted = follower->ConsumeBotAutoCompleted();
+
+    if (!autoCompleted)
+        return;
+
+    if (m_savedTempFactionFlags == TEMPFACTION_NONE)
+    {
+        m_creature->ClearTemporaryFaction();
+        m_creature->setFaction(m_savedFaction);
+    }
+    else
+        m_creature->SetFactionTemporary(m_savedFaction, m_savedTempFactionFlags);
+
+    m_creature->SetUInt32Value(UNIT_FIELD_FLAGS, m_savedUnitFlags);
+    m_creature->SetUInt32Value(UNIT_NPC_FLAGS, m_savedNpcFlags);
+    m_creature->SetStandState(m_savedStandState);
+}
+#endif
 
 void npc_escortAI::GetAIInformation(ChatHandler& reader)
 {
@@ -244,6 +364,17 @@ void npc_escortAI::SetRun(bool run)
 // TODO: get rid of this many variables passed in function.
 void npc_escortAI::Start(bool run, const Player* player, const Quest* quest, bool instantRespawn, bool canLoopPath, uint32 waypointPath)
 {
+#ifdef ENABLE_PLAYERBOTS
+    m_botAutoCompleted = false;
+    if (player && quest && IsAutonomousBotEscortPlayer(player))
+    {
+        if (Player* mutablePlayer = m_creature->GetMap()->GetPlayer(player->GetObjectGuid()))
+            AutoCompleteBotEscortQuest(mutablePlayer, quest, m_creature);
+        m_botAutoCompleted = true;
+        return;
+    }
+#endif
+
     if (m_creature->GetVictim())
     {
         script_error_log("EscortAI attempt to Start while in combat for %s.", m_creature->GetScriptName().data());

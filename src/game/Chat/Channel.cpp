@@ -68,6 +68,13 @@ void Channel::Join(Player* player, const char* password)
             MakePlayerAlreadyMember(data, m_name, guid);
             SendToOne(data, guid);
         }
+        else
+        {
+            // Re-sync built-in zone/city channels (e.g., after 1.12.1 taxi flights or manual /join)
+            // when the client dropped its local binding while the server still tracks membership.
+            MakeYouJoined(data, m_name, *this);
+            SendToOne(data, guid);
+        }
         return;
     }
 

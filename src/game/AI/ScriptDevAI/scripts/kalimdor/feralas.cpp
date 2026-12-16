@@ -242,7 +242,8 @@ struct npc_shay_leafrunnerAI : public FollowerAI
         {
             m_creature->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC);
             StartFollow((Player*)pInvoker, 0, GetQuestTemplateStore(uiMiscValue));
-            m_uiWanderTimer = 30000;
+            if (HasFollowState(STATE_FOLLOW_INPROGRESS))
+                m_uiWanderTimer = 30000;
         }
         else if (eventType == AI_EVENT_CUSTOM_A)
         {
