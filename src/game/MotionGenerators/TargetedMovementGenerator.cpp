@@ -869,7 +869,23 @@ bool FollowMovementGenerator::Move(Unit& owner, float x, float y, float z)
 
     auto& path = i_path->getPath();
 
-    if (i_path->getPathType() & (PATHFIND_NOPATH | PATHFIND_SHORTCUT))
+    const bool isPetMasterFollow = owner.IsCreature() && static_cast<Creature const&>(owner).IsPet() && owner.GetMasterGuid() == i_target->GetObjectGuid();
+    float pathLength = 0.0f;
+    float verticalDelta = 0.0f;
+    if (isPetMasterFollow)
+    {
+        verticalDelta = std::fabs(owner.GetPositionZ() - z);
+        for (size_t idx = 1; idx < path.size(); ++idx)
+        {
+            const float dx = path[idx].x - path[idx - 1].x;
+            const float dy = path[idx].y - path[idx - 1].y;
+            const float dz = path[idx].z - path[idx - 1].z;
+            pathLength += std::sqrt(dx * dx + dy * dy + dz * dz);
+        }
+    }
+
+    if ((i_path->getPathType() & (PATHFIND_NOPATH | PATHFIND_SHORTCUT)) ||
+        (isPetMasterFollow && ((i_path->getPathType() & PATHFIND_INCOMPLETE) || verticalDelta > 15.0f || pathLength > 60.0f)))
     {
         if (!IsUnstuckAllowed(owner))
             return false;
@@ -899,7 +915,14 @@ bool FollowMovementGenerator::Move(Unit& owner, float x, float y, float z)
             if (map->IsInLineOfSight(lx, ly, (lz + height), nx, ny, (nz + height), true))
                 continue;
 
-            if (i != 1)
+            if (isPetMasterFollow && i >= 2 && verticalDelta > 10.0f)
+            {
+                if (!IsUnstuckAllowed(owner))
+                    return false;
+
+                unstuck = true;
+            }
+            else if (i != 1)
                 path.resize(i + 1);
             else if (!IsUnstuckAllowed(owner))
                 return false;
