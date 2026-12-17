@@ -35,6 +35,7 @@
 #include "Maps/MapManager.h"
 #include "Maps/MapPersistentStateMgr.h"
 #include "BattleGround/BattleGround.h"
+#include "BattleGround/BattleGroundAV.h"
 #include "OutdoorPvP/OutdoorPvP.h"
 #include "Util/Util.h"
 #include "AI/ScriptDevAI/ScriptDevAIMgr.h"
@@ -1464,6 +1465,16 @@ bool GameObject::CanUseNow(Player const* player) const
             {
                 Player const* ownerPlayer = static_cast<Player const*>(owner);
                 if (!player->IsInGroup(ownerPlayer, false))
+                    return false;
+            }
+            break;
+        }
+        case GAMEOBJECT_TYPE_CHEST:
+        {
+            if (BattleGround* bg = player->GetBattleGround())
+            {
+                if (bg->GetTypeId() == BATTLEGROUND_AV &&
+                    !static_cast<BattleGroundAV*>(bg)->CanPlayerDoMineQuest(GetEntry(), player->GetTeam()))
                     return false;
             }
             break;

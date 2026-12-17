@@ -737,6 +737,19 @@ void World::LoadConfigSettings(bool reload)
     setConfig(CONFIG_UINT32_BATTLEGROUND_INVITATION_TYPE,              "Battleground.InvitationType", 0);
     setConfig(CONFIG_UINT32_BATTLEGROUND_PREMATURE_FINISH_TIMER,       "BattleGround.PrematureFinishTimer", 5 * MINUTE * IN_MILLISECONDS);
     setConfig(CONFIG_UINT32_BATTLEGROUND_PREMADE_GROUP_WAIT_FOR_MATCH, "BattleGround.PremadeGroupWaitForMatch", 0);
+    setConfigMinMax(CONFIG_UINT32_BG_AV_CLASSIC_MODE,                  "BattleGround.AV.ClassicMode", 0, 0, 2);
+    setConfigMinMax(CONFIG_INT32_BG_AV_ENABLE_REINFORCEMENTS,          "BattleGround.AV.EnableReinforcements", -1, -1, 1);
+    setConfigMinMax(CONFIG_UINT32_BG_AV_CAPTURE_TIMER_SECONDS,         "BattleGround.AV.CaptureTimerSeconds", 0, 0, 600);
+    setConfigMinMax(CONFIG_INT32_BG_AV_ENABLE_WAR_MACHINE,             "BattleGround.AV.EnableWarMachine", -1, -1, 1);
+    setConfigMinMax(CONFIG_INT32_BG_AV_ENABLE_KORRAK,                  "BattleGround.AV.EnableKorrak", -1, -1, 1);
+    setConfigMinMax(CONFIG_INT32_BG_AV_ENABLE_LANDMINES,               "BattleGround.AV.EnableLandmines", -1, -1, 1);
+    setConfigMinMax(CONFIG_INT32_BG_AV_ENABLE_SHREDDERS,               "BattleGround.AV.EnableShredders", -1, -1, 1);
+    setConfigMinMax(CONFIG_INT32_BG_AV_ENABLE_SYNDICATE,               "BattleGround.AV.EnableSyndicate", -1, -1, 1);
+    setConfigMinMax(CONFIG_INT32_BG_AV_ENABLE_RACIAL_TROPHIES,         "BattleGround.AV.EnableRacialTrophies", -1, -1, 1);
+    setConfigMinMax(CONFIG_FLOAT_BG_AV_NPC_STRENGTH_MULT,              "BattleGround.AV.NpcStrengthMultiplier", 0.0f, 0.0f, 5.0f);
+    setConfigMinMax(CONFIG_UINT32_BG_AV_QUOTA_SCALE_PERCENT,           "BattleGround.AV.QuotaScalePercent", 100, 10, 500);
+    setConfigMinMax(CONFIG_UINT32_BG_AV_SWELL_OF_SOULS_MODE,           "BattleGround.AV.SwellOfSoulsMode", 1, 0, 2);
+    setConfigMinMax(CONFIG_UINT32_BG_AV_MIN_MATCH_TIME_BEFORE_RUSH_SEC,"BattleGround.AV.MinMatchTimeBeforeRushSec", 0, 0, 3600);
     setConfig(CONFIG_BOOL_OUTDOORPVP_SI_ENABLED,                       "OutdoorPvp.SIEnabled", true);
     setConfig(CONFIG_BOOL_OUTDOORPVP_EP_ENABLED,                       "OutdoorPvp.EPEnabled", true);
 

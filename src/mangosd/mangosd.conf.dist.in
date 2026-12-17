@@ -1615,6 +1615,43 @@ Battleground.InvitationType = 0
 BattleGround.PrematureFinishTimer = 300000
 BattleGround.PremadeGroupWaitForMatch = 0
 
+# =============================================================================
+# Alterac Valley — Epic 2005 War-Machine & Patch 1.5 Mode
+# =============================================================================
+#    BattleGround.AV.ClassicMode
+#        Master mode for Alterac Valley mechanics.
+#        Default: 0 - Stock CMaNGOS (1.12/TBC-ticket baseline)
+#                 1 - Full Vanilla War-Machine (Ivus/Lokholar, Air Strikes, Cavalry,
+#                     Armor Upgrades, Ground Assaults, Captain/General buffs)
+#                 2 - True 2005 Patch 1.5 Mode (Mode 1 + Korrak, Landmines, Shredders,
+#                     Syndicate, stronger guards/bowmen, 5-min capture timers, no tickets)
+#
+#    BattleGround.AV.EnableReinforcements (-1 = inherit, 0 = off, 1 = on)
+#    BattleGround.AV.CaptureTimerSeconds  (0 = inherit: 240s Mode 0/1, 300s Mode 2; 1..600)
+#    BattleGround.AV.EnableWarMachine     (-1 = inherit, 0 = off, 1 = on)
+#    BattleGround.AV.EnableKorrak         (-1 = inherit, 0 = off, 1 = on)
+#    BattleGround.AV.EnableLandmines      (-1 = inherit, 0 = off, 1 = on)
+#    BattleGround.AV.EnableShredders      (-1 = inherit, 0 = off, 1 = on)
+#    BattleGround.AV.EnableSyndicate      (-1 = inherit, 0 = off, 1 = on)
+#    BattleGround.AV.EnableRacialTrophies (-1 = inherit, 0 = off, 1 = on)
+#    BattleGround.AV.NpcStrengthMultiplier (0.0 = inherit: 1.0 Mode 0/1, 1.35 Mode 2; 0.0..5.0)
+#    BattleGround.AV.QuotaScalePercent    (10..500, Default: 100)
+#    BattleGround.AV.SwellOfSoulsMode     (0 = Off, 1 = Lokholar only [Default], 2 = Both)
+#    BattleGround.AV.MinMatchTimeBeforeRushSec (0..3600, Default: 0)
+BattleGround.AV.ClassicMode               = 0
+BattleGround.AV.EnableReinforcements      = -1
+BattleGround.AV.CaptureTimerSeconds       = 0
+BattleGround.AV.EnableWarMachine          = -1
+BattleGround.AV.EnableKorrak              = -1
+BattleGround.AV.EnableLandmines           = -1
+BattleGround.AV.EnableShredders           = -1
+BattleGround.AV.EnableSyndicate           = -1
+BattleGround.AV.EnableRacialTrophies      = -1
+BattleGround.AV.NpcStrengthMultiplier     = 0.0
+BattleGround.AV.QuotaScalePercent         = 100
+BattleGround.AV.SwellOfSoulsMode          = 1
+BattleGround.AV.MinMatchTimeBeforeRushSec = 0
+
 ###################################################################################################################
 # OUTDOOR PVP CONFIG
 #

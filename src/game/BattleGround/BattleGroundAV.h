@@ -30,6 +30,9 @@ enum AVTimers
 
     BG_AV_CAPTIME                       = 4 * MINUTE * IN_MILLISECONDS,          // 4 minutes
     BG_AV_SNOWFALL_FIRSTCAP             = 5 * MINUTE * IN_MILLISECONDS,          // 5 minutes but i also have seen 4:05
+
+    BG_AV_CAPTAIN_BUFF_FIRST_TIMER      = 180 * IN_MILLISECONDS,                 // 3 minutes after doors open
+    BG_AV_CAPTAIN_BUFF_INTERVAL         = 120 * IN_MILLISECONDS,                 // every 2 minutes thereafter
 };
 
 enum AVGenericVariables
@@ -40,6 +43,7 @@ enum AVGenericVariables
     BG_AV_MAX_STATES                    = 2,
     BG_AV_MAX_NODES                     = 15,
     BG_AV_MAX_TOWERS_PER_TEAM           = 4,
+    BG_AV_MAX_WING_COMMANDERS           = 3,
     BG_AV_TEAMS_COUNT                   = PVP_TEAM_COUNT + 1,
 
     BG_AV_MAX_NODE_DISTANCE             = 25,              // distance in which players are still counted in range of a banner (for alliance towers this is calculated from the center of the tower)
@@ -64,6 +68,7 @@ enum AVGenericVariables
     BG_AV_RES_TOWER                     = 75,
 
     BG_AV_KILL_GET_COMMANDER            = 1,               // for a safely returned wingcommander TODO implement it
+    BG_AV_KILL_LIEUTENANT               = 1,               // 1x BHU for Lieutenant / Commander kill
 
     // bonushonor at the end
     BG_AV_KILL_SURVIVING_TOWER          = 2,
@@ -94,6 +99,12 @@ enum AVSpells
     BG_AV_SPELL_MARK_HONOR_WINNER       = 24955,
 
     BG_AV_SPELL_MINE_CAPTURE            = 43941,
+
+    BG_AV_SPELL_STORMPIKE_SALVATION     = 23693,            // Balinda Stonehearth +20% HP buff (2m)
+    BG_AV_SPELL_FURY_OF_FROSTWOLF       = 22751,            // Captain Galvangar +20% HP buff (2m)
+    BG_AV_SPELL_GENERALS_WARCRY_1       = 28418,            // Armor Scrap Tier 1 (+10% dmg, 2m)
+    BG_AV_SPELL_GENERALS_WARCRY_2       = 28419,            // Armor Scrap Tier 2 (+20% dmg, 2m)
+    BG_AV_SPELL_GENERALS_WARCRY_3       = 28420,            // Armor Scrap Tier 3 (+30% dmg, 2m)
 };
 
 enum AVAreaTriggers
@@ -194,6 +205,81 @@ enum AVCreatures
     BG_AV_NPC_STORMPIKE_HERALD          = 11997,
     BG_AV_NPC_FROSTWOLF_HERALD          = 11998,
     BG_AV_NPC_HERALD                    = 14848,
+
+    // war-machine & epic AV NPCs
+    BG_AV_NPC_ARCH_DRUID_RENFERAL       = 13442,
+    BG_AV_NPC_PRIMALIST_THURLOGA        = 13236,
+    BG_AV_NPC_IVUS_FOREST_LORD          = 13419,
+    BG_AV_NPC_LOKHOLAR_ICE_LORD         = 13256,
+
+    BG_AV_NPC_WC_SLIDORE                = 13438,
+    BG_AV_NPC_WC_VIPORE                 = 13439,
+    BG_AV_NPC_WC_ICHMAN                 = 13437,
+    BG_AV_NPC_WC_GUSE                   = 13179,
+    BG_AV_NPC_WC_JEZTOR                 = 13180,
+    BG_AV_NPC_WC_MULVERICK              = 13181,
+
+    BG_AV_NPC_FIELD_MARSHAL_TERAVAINE   = 13446,
+    BG_AV_NPC_WARMASTER_GARRICK         = 13449,
+    BG_AV_NPC_KORRAK_THE_BLOODRAGER     = 12159,
+
+    // tower bowmen
+    BG_AV_NPC_STORMPIKE_BOWMAN          = 13358,
+    BG_AV_NPC_FROSTWOLF_BOWMAN          = 13359,
+};
+
+enum AVScriptCondition : uint32
+{
+    AV_COND_IRONDEEP_MINE_OWNER  = 1,  // source team owns Irondeep Mine
+    AV_COND_COLDTOOTH_MINE_OWNER = 2,  // source team owns Coldtooth Mine
+    AV_COND_WC0_AT_BASE_COLLECT  = 10,
+    AV_COND_WC1_AT_BASE_COLLECT  = 11,
+    AV_COND_WC2_AT_BASE_COLLECT  = 12,
+    AV_COND_WC0_BEACON_READY     = 13,
+    AV_COND_WC1_BEACON_READY     = 14,
+    AV_COND_WC2_BEACON_READY     = 15,
+    AV_COND_ELEM_COLLECTING      = 20,
+    AV_COND_CAVALRY_READY        = 21,
+    AV_COND_GROUND_ASSAULT_READY = 22,
+};
+
+enum AVElementalState : uint8
+{
+    ELEM_COLLECTING = 0,
+    ELEM_ESCORT_READY,
+    ELEM_ESCORTING,
+    ELEM_RITUAL_READY,
+    ELEM_SUMMONED_STAGING,
+    ELEM_MARCHING,
+    ELEM_ESCORT_RESET,
+    ELEM_FINISHED
+};
+
+enum AVWingCmdrState : uint8
+{
+    WC_CAPTIVE = 0,
+    WC_ESCORTING,
+    WC_AT_BASE,
+    WC_AIRSTRIKE_READY,
+    WC_BEACON_ARMING,
+    WC_AIRBORNE,
+    WC_DEFEATED
+};
+
+enum AVCavalryState : uint8
+{
+    CAV_COLLECTING = 0,
+    CAV_READY,
+    CAV_CHARGING,
+    CAV_COOLDOWN
+};
+
+enum AVAssaultState : uint8
+{
+    GA_COLLECTING = 0,
+    GA_READY,
+    GA_MARCHING,
+    GA_COOLDOWN
 };
 
 enum AVKillCredits
@@ -600,15 +686,37 @@ class BattleGroundAV : public BattleGround
         void HandlePlayerClickedOnFlag(Player* source, GameObject* target_obj) override;
         void HandleKillPlayer(Player* player, Player* killer) override;
         void HandleKillUnit(Creature* creature, Player* killer) override;
+        void HandleQuestComplete(uint32 questid, Player* player) override;
 
-        // Conditions
+        // Conditions & mine gating
         bool IsConditionFulfilled(Player const* source, uint32 conditionId, WorldObject const* conditionSource, uint32 conditionSourceType) override;
+        bool CanPlayerDoMineQuest(uint32 gameobjectEntry, Team team) const;
+
+        // Read-only SenseThreads-safe query API (POD/ObjectGuid snapshots updated on Map Update)
+        bool             IsEpicAvMode() const;
+        uint32           GetTeamQuestProgress(PvpTeamIndex team, uint8 slot) const;
+        uint32           GetTeamQuestQuota(uint8 slot) const;
+        uint8            GetArmorScrapTier(PvpTeamIndex team) const;
+        AVElementalState GetElementalState(PvpTeamIndex team) const;
+        ObjectGuid       GetElementalSummonerGuid(PvpTeamIndex team) const;
+        ObjectGuid       GetElementalAltarGuid(PvpTeamIndex team) const;
+        ObjectGuid       GetElementalBossGuid(PvpTeamIndex team) const;
+        AVWingCmdrState  GetWingCommanderState(PvpTeamIndex team, uint8 idx) const;
+        ObjectGuid       GetWingCommanderGuid(PvpTeamIndex team, uint8 idx) const;
+        ObjectGuid       GetActiveBeaconGuid(PvpTeamIndex team, uint8 idx) const;
+        AVCavalryState   GetCavalryState(PvpTeamIndex team) const;
+        AVAssaultState   GetGroundAssaultState(PvpTeamIndex team) const;
+        PvpTeamIndex     GetMineOwner(AVMineIds mine) const;
+        ObjectGuid       GetKorrakGuid() const;
+        PvpTeamIndex     GetNodeOwner(AVNodeIds node) const;
+        AVStates         GetNodeState(AVNodeIds node) const;
 
     private:
         // Score and quest functions
         void UpdateScore(PvpTeamIndex teamIdx, int32 points);
-        void HandleQuestComplete(uint32 questid, Player* player);
-        bool CanPlayerDoMineQuest(uint32 gameobjectEntry, Team team);
+        uint32 ScaledQuota(uint32 baseQuota) const;
+        static bool IsLieutenantOrCommander(uint32 entry);
+        static bool IsScalableNpc(uint32 entry);
 
         // Battleground node functions
         void ProcessPlayerAssaultsPoint(Player* player, AVNodeIds node);
@@ -656,6 +764,46 @@ class BattleGroundAV : public BattleGround
         uint32 m_repOwnedMine;
         uint32 m_repSurviveCaptain;
         uint32 m_repSurviveTower;
+
+        // Per-instance config snapshot (resolved in Reset() so .reload config never mutates active matches)
+        uint32 m_cfgClassicMode;
+        bool   m_cfgReinforcements;
+        uint32 m_cfgCapTimeMs;
+        bool   m_cfgWarMachine;
+        bool   m_cfgKorrak;
+        bool   m_cfgLandmines;
+        bool   m_cfgShredders;
+        bool   m_cfgSyndicate;
+        bool   m_cfgRacialTrophies;
+        float  m_cfgNpcStrengthMult;
+        uint32 m_cfgQuotaScale;
+        uint32 m_cfgSwellOfSoulsMode;
+        uint32 m_cfgMinMatchTimeBeforeRushSec;
+
+        // Periodic Captain / General buff tracking
+        uint32 m_captainBuffTimer;
+        bool   m_captainAlive[PVP_TEAM_COUNT];
+        bool   m_generalAlive[PVP_TEAM_COUNT];
+
+        // Latched quota thresholds & SenseThreads-safe war-machine snapshots
+        uint8            m_armorScrapTier[PVP_TEAM_COUNT];
+        bool             m_fleetQuotaReached[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
+        bool             m_elemQuotaReached[PVP_TEAM_COUNT];
+        bool             m_groundAssaultQuotaReached[PVP_TEAM_COUNT];
+        bool             m_cavalryQuotaReached[PVP_TEAM_COUNT];
+
+        AVElementalState m_elemState[PVP_TEAM_COUNT];
+        ObjectGuid       m_elemSummonerGuid[PVP_TEAM_COUNT];
+        ObjectGuid       m_elemAltarGuid[PVP_TEAM_COUNT];
+        ObjectGuid       m_elemBossGuid[PVP_TEAM_COUNT];
+
+        AVWingCmdrState  m_wingCmdrState[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
+        ObjectGuid       m_wingCmdrGuid[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
+        ObjectGuid       m_activeBeaconGuid[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
+
+        AVCavalryState   m_cavalryState[PVP_TEAM_COUNT];
+        AVAssaultState   m_groundAssaultState[PVP_TEAM_COUNT];
+        ObjectGuid       m_korrakGuid;
 };
 
 #endif

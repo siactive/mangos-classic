@@ -462,6 +462,9 @@ class BattleGround
         // handle creature killed
         virtual void HandleKillUnit(Creature* /*unit*/, Player* /*killer*/) {}
 
+        // handle quest completion inside battleground
+        virtual void HandleQuestComplete(uint32 /*questId*/, Player* /*player*/) {}
+
         // handle event sent from gameobjects
         virtual bool HandleEvent(uint32 /*eventId*/, Object* /*source*/, Object* /*target*/) { return false; }
 

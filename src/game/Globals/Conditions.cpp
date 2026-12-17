@@ -61,8 +61,8 @@ uint8 const ConditionTargetsInternal[] =
     CONDITION_REQ_TARGET_PLAYER,      //  2
     CONDITION_REQ_TARGET_PLAYER,      //  3
     CONDITION_REQ_ANY_WORLDOBJECT,    //  4
-    CONDITION_REQ_TARGET_PLAYER_OR_CORPSE, //  5
-    CONDITION_REQ_TARGET_PLAYER,      //  6
+    CONDITION_REQ_TARGET_PLAYER,      //  5
+    CONDITION_REQ_TARGET_PLAYER_OR_CORPSE, //  6
     CONDITION_REQ_TARGET_PLAYER,      //  7
     CONDITION_REQ_TARGET_PLAYER,      //  8
     CONDITION_REQ_TARGET_PLAYER,      //  9
@@ -94,7 +94,7 @@ uint8 const ConditionTargetsInternal[] =
     CONDITION_REQ_TARGET_UNIT,        //  35
     CONDITION_REQ_NONE,               //  36
     CONDITION_REQ_TARGET_WORLDOBJECT, //  37
-    CONDITION_REQ_NONE,               //  38
+    CONDITION_REQ_TARGET_PLAYER,      //  38
     CONDITION_REQ_MAP_OR_WORLDOBJECT, //  39
     CONDITION_REQ_NONE,               //  40
     CONDITION_REQ_NONE,               //  41
@@ -969,6 +969,7 @@ bool ConditionEntry::IsValid() const
         case CONDITION_NONE:
         case CONDITION_INSTANCE_SCRIPT:
         case CONDITION_ACTIVE_HOLIDAY:
+        case CONDITION_PVP_SCRIPT:
         case CONDITION_WORLD_SCRIPT:
             break;
         case CONDITION_WORLDSTATE:

@@ -39,6 +39,7 @@
 #include "AI/BaseAI/CreatureAI.h"
 #include "BattleGround/BattleGroundMgr.h"
 #include "BattleGround/BattleGround.h"
+#include "BattleGround/BattleGroundAV.h"
 #include "Tools/Language.h"
 #include "Social/SocialMgr.h"
 #include "Util/Util.h"
@@ -2145,6 +2146,16 @@ void Spell::SendLoot(ObjectGuid guid, LootType loottype, LockType lockType)
                         return;
 
                     case GAMEOBJECT_TYPE_CHEST:
+                        if (m_caster->GetTypeId() == TYPEID_PLAYER)
+                        {
+                            Player* player = static_cast<Player*>(m_caster);
+                            if (BattleGround* bg = player->GetBattleGround())
+                            {
+                                if (bg->GetTypeId() == BATTLEGROUND_AV &&
+                                    !static_cast<BattleGroundAV*>(bg)->CanPlayerDoMineQuest(gameObjTarget->GetEntry(), player->GetTeam()))
+                                    return;
+                            }
+                        }
                         gameObjTarget->Use(m_caster);
                         // Don't return, let loots been taken
                         break;
