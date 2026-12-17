@@ -1498,6 +1498,16 @@ bool GameObject::CanUseNow(Player const* player) const
             }
             break;
         }
+        case GAMEOBJECT_TYPE_GOOBER:
+        {
+            if (BattleGround* bg = player->GetBattleGround())
+            {
+                if (bg->GetTypeId() == BATTLEGROUND_AV &&
+                    !static_cast<BattleGroundAV*>(bg)->CanPlayerDisarmBeacon(GetEntry(), player->GetTeam()))
+                    return false;
+            }
+            break;
+        }
     }
 
     if (!GetGOInfo()->GetLockId())

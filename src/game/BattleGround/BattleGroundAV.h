@@ -40,6 +40,17 @@ enum AVTimers
     BG_AV_ELEM_ESCORT_MAX_TIME          = 20 * MINUTE * IN_MILLISECONDS,         // hard anti-deadlock cap on escort march
     BG_AV_ELEM_STAGING_BASE_TIME        = 10 * MINUTE * IN_MILLISECONDS,         // base Field of Strife staging duration (scaled by QuotaScalePercent, floor 120s)
     BG_AV_ELEM_POS_SYNC_INTERVAL        = 500,                                   // ms between POD position snapshot updates
+
+    // Phase 3 War-Machine timers (Wing Commanders, Cavalry, Ground Assaults)
+    BG_AV_WC_RESPAWN_TIMER              = 120 * IN_MILLISECONDS,                 // 120s prison respawn if slain during escape
+    BG_AV_WC_ESCORT_MAX_TIME            = 15 * MINUTE * IN_MILLISECONDS,         // hard anti-deadlock cap on rescue run
+    BG_AV_WC_BEACON_ARM_TIMER           = 60 * IN_MILLISECONDS,                  // 60s Beacon survival before flyer launches
+    BG_AV_CAV_AUTO_LAUNCH_TIMER         = 90 * IN_MILLISECONDS,                  // 90s anti-stall Cavalry Charge auto-launch
+    BG_AV_CAV_WAVE_MAX_TIME             = 10 * MINUTE * IN_MILLISECONDS,         // max lifetime for active Cavalry wave
+    BG_AV_CAV_COOLDOWN_TIMER            = 15 * MINUTE * IN_MILLISECONDS,         // cooldown before Cavalry can be rebuilt
+    BG_AV_GA_AUTO_LAUNCH_TIMER          = 90 * IN_MILLISECONDS,                  // 90s anti-stall Ground Assault auto-launch
+    BG_AV_GA_WAVE_MAX_TIME              = 10 * MINUTE * IN_MILLISECONDS,         // max lifetime for active Ground Assault wave
+    BG_AV_GA_COOLDOWN_TIMER             = 15 * MINUTE * IN_MILLISECONDS,         // cooldown before Ground Assault can be rebuilt
 };
 
 enum AVGenericVariables
@@ -52,6 +63,9 @@ enum AVGenericVariables
     BG_AV_MAX_TOWERS_PER_TEAM           = 4,
     BG_AV_MAX_WING_COMMANDERS           = 3,
     BG_AV_MAX_ELEM_ACOLYTES             = 3,
+    BG_AV_MAX_STABLED_VISUALS           = 10,
+    BG_AV_MAX_CAVALRY_UNITS             = 8,
+    BG_AV_MAX_GROUND_ASSAULT_UNITS      = 8,
     BG_AV_TEAMS_COUNT                   = PVP_TEAM_COUNT + 1,
 
     BG_AV_MAX_NODE_DISTANCE             = 25,              // distance in which players are still counted in range of a banner (for alliance towers this is calculated from the center of the tower)
@@ -75,13 +89,22 @@ enum AVGenericVariables
     BG_AV_REP_TOWER_HOLIDAY             = 18,
     BG_AV_RES_TOWER                     = 75,
 
-    BG_AV_KILL_GET_COMMANDER            = 1,               // for a safely returned wingcommander TODO implement it
+    BG_AV_KILL_GET_COMMANDER            = 1,               // 1x BHU for safely returned Wing Commander
+    BG_AV_REP_GET_COMMANDER             = 25,              // 25 faction rep for safely returned Wing Commander
     BG_AV_KILL_LIEUTENANT               = 1,               // 1x BHU for Lieutenant / Commander kill
     BG_AV_KILL_ELEMENTAL_SUMMON         = 1,               // 1x BHU for completing Ivus/Lokholar summoning ritual
     BG_AV_REP_ELEMENTAL_SUMMON          = 50,              // faction rep for summoning Ivus/Lokholar
 
     BG_AV_EVENT_SUMMON_IVUS             = 7268,            // Event fired by spell 21648 on Circle of Calling (178670)
     BG_AV_EVENT_SUMMON_LOKHOLAR         = 7060,            // Event fired by spell 21249 on Altar of Summoning (178465)
+
+    // Phase 3 Beacon plant events (fired by 5s Beacon plant spells)
+    BG_AV_EVENT_BEACON_SLIDORE          = 7323,
+    BG_AV_EVENT_BEACON_VIPORE           = 7327,
+    BG_AV_EVENT_BEACON_ICHMAN           = 7319,
+    BG_AV_EVENT_BEACON_GUSE             = 7143,
+    BG_AV_EVENT_BEACON_JEZTOR           = 7150,
+    BG_AV_EVENT_BEACON_MULVERICK        = 7158,
 
     // bonushonor at the end
     BG_AV_KILL_SURVIVING_TOWER          = 2,
@@ -123,6 +146,29 @@ enum AVSpells
     BG_AV_SPELL_IVUS_TELEPORT_VISUAL    = 21649,            // Ivus Teleport Visual DND (safe dummy visual)
     BG_AV_SPELL_LOKHOLAR_ICE_BLAST      = 15876,            // Lokholar spawn visual (do NOT cast 21287 which summons duplicate 13256)
     BG_AV_SPELL_SWELL_OF_SOULS          = 21307,            // +20% scale, +75 AP, +10% speed, max 10 stacks on player kill
+
+    // Phase 3 Wing Commander Beacon conjure & Aerial combat spells
+    BG_AV_SPELL_CONJURE_BEACON_SLIDORE  = 21732,            // creates 17507
+    BG_AV_SPELL_CONJURE_BEACON_VIPORE   = 21734,            // creates 17506
+    BG_AV_SPELL_CONJURE_BEACON_ICHMAN   = 21731,            // creates 17505
+    BG_AV_SPELL_CONJURE_BEACON_GUSE     = 21356,            // creates 17324
+    BG_AV_SPELL_CONJURE_BEACON_JEZTOR   = 21368,            // creates 17325
+    BG_AV_SPELL_CONJURE_BEACON_MULVERICK = 21372,           // creates 17323
+
+    BG_AV_SPELL_AERIAL_SPEED_BUFF       = 21190,            // Aerie Gryphon Speed Buff (+150%)
+    BG_AV_SPELL_AERIAL_FIREBALL_VOLLEY  = 15285,
+    BG_AV_SPELL_AERIAL_STUN_BOMB        = 21188,
+    BG_AV_SPELL_AERIAL_LIQUID_FIRE      = 23969,
+
+    // Phase 3 Cavalry taming & Ground Assault Attack Order spells
+    BG_AV_SPELL_TAME_RAM_COLLAR         = 21866,
+    BG_AV_SPELL_TAME_RAM_AURA           = 21863,            // Alterac Ram Aura DND (SPELL_AURA_DUMMY, 600s)
+    BG_AV_SPELL_TAME_RAM_DESPAWN        = 21865,
+    BG_AV_SPELL_TAME_WOLF_MUZZLE        = 21794,
+    BG_AV_SPELL_TAME_WOLF_AURA          = 21827,            // Frostwolf Aura DND (SPELL_AURA_DUMMY, 600s)
+    BG_AV_SPELL_TAME_WOLF_DESPAWN       = 21830,
+    BG_AV_SPELL_ATTACK_ORDERS_A         = 21398,            // creates 17353
+    BG_AV_SPELL_ATTACK_ORDERS_H         = 21654,            // creates 17442
 };
 
 enum AVAreaTriggers
@@ -189,6 +235,21 @@ enum AVGameObjects
     // elemental summoning rituals (GAMEOBJECT_TYPE_SUMMONING_RITUAL, data0=10)
     BG_AV_GO_CIRCLE_OF_CALLING          = 178670,           // Alliance (Ivus, data1=21648 -> event 7268)
     BG_AV_GO_ALTAR_OF_SUMMONING         = 178465,           // Horde (Lokholar, data1=21249 -> event 7060)
+
+    // Phase 3 Wing Commander Spell Focus GOs (type=8, r=15y) & Beacon GOs (type=10)
+    BG_AV_GO_FOCUS_SLIDORE              = 178728,           // focus 1184
+    BG_AV_GO_FOCUS_VIPORE               = 178727,           // focus 1185
+    BG_AV_GO_FOCUS_ICHMAN               = 178729,           // focus 1183
+    BG_AV_GO_FOCUS_GUSE                 = 178546,           // focus 1143
+    BG_AV_GO_FOCUS_JEZTOR               = 178548,           // focus 1144
+    BG_AV_GO_FOCUS_MULVERICK            = 178550,           // focus 1145
+
+    BG_AV_GO_BEACON_SLIDORE             = 178725,
+    BG_AV_GO_BEACON_VIPORE              = 178724,
+    BG_AV_GO_BEACON_ICHMAN              = 178726,
+    BG_AV_GO_BEACON_GUSE                = 178545,
+    BG_AV_GO_BEACON_JEZTOR              = 178547,           // added in av_phase3_warmachine.sql
+    BG_AV_GO_BEACON_MULVERICK           = 178549,           // added in av_phase3_warmachine.sql
 };
 
 enum AVCreatures
@@ -243,9 +304,45 @@ enum AVCreatures
     BG_AV_NPC_WC_JEZTOR                 = 13180,
     BG_AV_NPC_WC_MULVERICK              = 13181,
 
+    // Phase 3 Wing Commander rescue credit triggers (7301/7302 Fallen Sky Lords)
+    BG_AV_NPC_TRIGGER_SLIDORE           = 14030,
+    BG_AV_NPC_TRIGGER_VIPORE            = 14031,
+    BG_AV_NPC_TRIGGER_ICHMAN            = 14029,
+    BG_AV_NPC_TRIGGER_GUSE              = 14026,
+    BG_AV_NPC_TRIGGER_JEZTOR            = 14028,
+    BG_AV_NPC_TRIGGER_MULVERICK         = 14027,
+
+    // Phase 3 Aerial Units
+    BG_AV_NPC_GRYPHON_SLIDORE           = 14946,
+    BG_AV_NPC_GRYPHON_VIPORE            = 14948,
+    BG_AV_NPC_GRYPHON_ICHMAN            = 14947,
+    BG_AV_NPC_WAR_RIDER_GUSE            = 14943,
+    BG_AV_NPC_WAR_RIDER_JEZTOR          = 14944,
+    BG_AV_NPC_WAR_RIDER_MULVERICK       = 14945,
+
+    // Phase 3 Cavalry & Ground Assault NPCs
+    BG_AV_NPC_RAM_RIDER_COMMANDER       = 13577,
+    BG_AV_NPC_WOLF_RIDER_COMMANDER      = 13441,
+    BG_AV_NPC_STORMPIKE_STABLE_MASTER   = 13617,
+    BG_AV_NPC_FROSTWOLF_STABLE_MASTER   = 13616,
+    BG_AV_NPC_ALTERAC_RAM               = 10990,
+    BG_AV_NPC_FROSTWOLF_MOUNT           = 10981,
+    BG_AV_NPC_STABLED_ALTERAC_RAM       = 13676,
+    BG_AV_NPC_STABLED_FROSTWOLF         = 13618,
+    BG_AV_NPC_STORMPIKE_RAM_RIDER       = 13576,
+    BG_AV_NPC_FROSTWOLF_WOLF_RIDER      = 13440,
+
+    BG_AV_NPC_STORMPIKE_QUARTERMASTER   = 12096,
+    BG_AV_NPC_FROSTWOLF_QUARTERMASTER   = 12097,
     BG_AV_NPC_FIELD_MARSHAL_TERAVAINE   = 13446,
     BG_AV_NPC_WARMASTER_GARRICK         = 13449,
     BG_AV_NPC_KORRAK_THE_BLOODRAGER     = 12159,
+
+    // Ground Assault tier 0..3 base entries
+    BG_AV_NPC_STORMPIKE_COMMANDO_BASE   = 13524,            // 13524..13527
+    BG_AV_NPC_STORMPIKE_RANGER_BASE     = 13520,            // 13520..13523
+    BG_AV_NPC_FROSTWOLF_REAVER_BASE     = 13528,            // 13528..13531
+    BG_AV_NPC_FROSTWOLF_OUTRUNNER_BASE  = 13516,            // 13516..13519
 
     // tower bowmen
     BG_AV_NPC_STORMPIKE_BOWMAN          = 13358,
@@ -548,6 +645,22 @@ enum AVQuestIds
 
     BG_AV_QUEST_EMPTY_STABLES_A         = 7027,
     BG_AV_QUEST_EMPTY_STABLES_H         = 7001,
+
+    BG_AV_QUEST_BEGIN_ATTACK_A          = 6846,
+    BG_AV_QUEST_LAUNCH_ATTACK_H         = 6901,
+};
+
+enum AVItems
+{
+    BG_AV_ITEM_BEACON_SLIDORE           = 17507,
+    BG_AV_ITEM_BEACON_VIPORE            = 17506,
+    BG_AV_ITEM_BEACON_ICHMAN            = 17505,
+    BG_AV_ITEM_BEACON_GUSE              = 17324,
+    BG_AV_ITEM_BEACON_JEZTOR            = 17325,
+    BG_AV_ITEM_BEACON_MULVERICK         = 17323,
+
+    BG_AV_ITEM_ATTACK_ORDERS_A          = 17353,
+    BG_AV_ITEM_ATTACK_ORDERS_H          = 17442,
 };
 
 const uint32 avGraveyardEntries[BG_AV_MAX_GRAVEYARDS] =
@@ -587,6 +700,33 @@ enum AVEndYells
     BCT_LOKHOLAR_SUMMON_YELL            = 8616,
     BCT_LOKHOLAR_MARCH                  = 8617,
     BCT_LOKHOLAR_KILL                   = 8618,
+
+    // Verified Phase 3 broadcast_text IDs (Wing Commanders, Cavalry, Ground Assaults)
+    BCT_WC_RESCUE_SLIDORE               = 8770,
+    BCT_WC_RESCUE_VIPORE                = 8772,
+    BCT_WC_RESCUE_ICHMAN                = 8769,
+    BCT_WC_RESCUE_GUSE                  = 8636,
+    BCT_WC_RESCUE_JEZTOR                = 8638,
+    BCT_WC_RESCUE_MULVERICK             = 8609,
+
+    BCT_WC_READY_SLIDORE                = 8794,
+    BCT_WC_READY_VIPORE                 = 8797,
+    BCT_WC_READY_ICHMAN                 = 8791,
+    BCT_WC_READY_HORDE                  = 8672,
+    BCT_WC_BEACON_DESTROYED             = 8790,
+
+    BCT_WC_LAUNCH_SLIDORE               = 10356,
+    BCT_WC_LAUNCH_VIPORE                = 10357,
+    BCT_WC_LAUNCH_JEZTOR                = 10342,
+    BCT_WC_LAUNCH_MULVERICK             = 10347,
+
+    BCT_CAV_READY_ALLIANCE              = 9042,
+    BCT_CAV_READY_HORDE                 = 9044,
+    BCT_CAV_LAUNCH_ALLIANCE             = 8905,
+    BCT_CAV_LAUNCH_HORDE                = 8887,
+
+    BCT_GA_LAUNCH_ALLIANCE              = 9428,
+    BCT_GA_LAUNCH_HORDE                 = 8913,
 };
 
 // alliance_control horde_control neutral_control
@@ -727,9 +867,10 @@ class BattleGroundAV : public BattleGround
         void HandleKillUnit(Creature* creature, Player* killer) override;
         void HandleQuestComplete(uint32 questid, Player* player) override;
 
-        // Conditions & mine gating
+        // Conditions & mine/beacon gating
         bool IsConditionFulfilled(Player const* source, uint32 conditionId, WorldObject const* conditionSource, uint32 conditionSourceType) override;
         bool CanPlayerDoMineQuest(uint32 gameobjectEntry, Team team) const;
+        bool CanPlayerDisarmBeacon(uint32 gameobjectEntry, Team team) const;
 
         // Phase 2 Elemental Boss State Machine hooks (called by battleground_av.cpp ScriptDevAI)
         bool   StartElementalEscort(PvpTeamIndex team);
@@ -738,6 +879,24 @@ class BattleGroundAV : public BattleGround
         void   OnElementalRitualComplete(PvpTeamIndex team);
         void   OnElementalBossDied(PvpTeamIndex team);
         uint32 GetSwellOfSoulsMode() const { return m_cfgSwellOfSoulsMode; }
+        bool   IsWarMachineEnabled() const { return m_cfgWarMachine; }
+
+        // Phase 3 War-Machine hooks (Wing Commanders, Air Strikes, Cavalry, Ground Assaults)
+        bool   StartWingCommanderEscort(PvpTeamIndex team, uint8 idx);
+        void   OnWingCommanderArrivedHome(PvpTeamIndex team, uint8 idx);
+        void   OnWingCommanderDied(PvpTeamIndex team, uint8 idx);
+        bool   OnBeaconPlanted(PvpTeamIndex team, uint8 idx, Player* caster);
+        bool   OnBeaconDisarmed(PvpTeamIndex beaconTeam, uint8 idx, Player* disarmer);
+        void   OnAerialUnitDied(PvpTeamIndex team, uint8 idx);
+        void   OnMountStabled(PvpTeamIndex team, Player* tamer);
+        bool   StartCavalryCharge(PvpTeamIndex team);
+        bool   StartGroundAssault(PvpTeamIndex team);
+        uint32 GetBeaconConjureSpellId(PvpTeamIndex team, uint8 idx) const;
+
+        static bool GetWingCommanderTeamIdx(uint32 npcEntry, PvpTeamIndex& team, uint8& idx);
+        static bool GetBeaconTeamIdxFromGo(uint32 goEntry, PvpTeamIndex& team, uint8& idx);
+        static bool GetBeaconTeamIdxFromEvent(uint32 eventId, PvpTeamIndex& team, uint8& idx);
+        static bool GetAerialTeamIdx(uint32 npcEntry, PvpTeamIndex& team, uint8& idx);
 
         // Read-only SenseThreads-safe query API (POD/ObjectGuid snapshots updated on Map Update)
         bool             IsEpicAvMode() const;
@@ -754,6 +913,12 @@ class BattleGroundAV : public BattleGround
         AVWingCmdrState  GetWingCommanderState(PvpTeamIndex team, uint8 idx) const;
         ObjectGuid       GetWingCommanderGuid(PvpTeamIndex team, uint8 idx) const;
         ObjectGuid       GetActiveBeaconGuid(PvpTeamIndex team, uint8 idx) const;
+        void             GetWingCommanderPos(PvpTeamIndex team, uint8 idx, float& x, float& y, float& z) const;
+        void             GetBeaconFocusPos(PvpTeamIndex team, uint8 idx, float& x, float& y, float& z) const;
+        void             GetActiveBeaconPos(PvpTeamIndex team, uint8 idx, float& x, float& y, float& z) const;
+        void             GetCavalryPos(PvpTeamIndex team, float& x, float& y, float& z) const;
+        void             GetGroundAssaultPos(PvpTeamIndex team, float& x, float& y, float& z) const;
+        uint32           GetBeaconItemId(PvpTeamIndex team, uint8 idx) const;
         AVCavalryState   GetCavalryState(PvpTeamIndex team) const;
         AVAssaultState   GetGroundAssaultState(PvpTeamIndex team) const;
         PvpTeamIndex     GetMineOwner(AVMineIds mine) const;
@@ -796,6 +961,17 @@ class BattleGroundAV : public BattleGround
         void DespawnElementalAltar(PvpTeamIndex team);
         void ResetElementalTeamToHome(PvpTeamIndex team, bool respawnDead);
         void SyncElementalPositions();
+
+        // Phase 3 War-Machine helpers (Wing Commanders, Air Strikes, Cavalry, Ground Assaults)
+        void SpawnBeaconSpellFocuses();
+        void UpdateWarMachineState(uint32 diff);
+        void DespawnActiveBeacon(PvpTeamIndex team, uint8 idx);
+        void OnBeaconArmed(PvpTeamIndex team, uint8 idx);
+        void RespawnWingCommander(PvpTeamIndex team, uint8 idx, bool atHome);
+        void DespawnStabledMounts(PvpTeamIndex team);
+        void CleanupCavalryWave(PvpTeamIndex team, bool enterCooldown);
+        void CleanupGroundAssaultWave(PvpTeamIndex team, bool enterCooldown);
+        void SyncWarMachinePositions();
 
         uint32 m_teamQuestStatus[PVP_TEAM_COUNT][9];       // [x][y] x=team y=questcounter
 
@@ -866,10 +1042,34 @@ class BattleGroundAV : public BattleGround
 
         AVWingCmdrState  m_wingCmdrState[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
         ObjectGuid       m_wingCmdrGuid[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
+        uint32           m_wingCmdrDbGuid[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
         ObjectGuid       m_activeBeaconGuid[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
+        ObjectGuid       m_aerialUnitGuid[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
+        ObjectGuid       m_beaconFocusGuid[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
+        uint32           m_wingCmdrEscortTimer[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
+        uint32           m_wingCmdrRespawnTimer[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
+        bool             m_wingCmdrRespawnAtHome[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
+        uint32           m_wingCmdrBeaconTimer[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
+        float            m_wingCmdrPos[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS][3];
+        float            m_activeBeaconPos[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS][3];
+        bool             m_spellFocusSpawned;
 
         AVCavalryState   m_cavalryState[PVP_TEAM_COUNT];
+        uint32           m_cavalryAutoStartTimer[PVP_TEAM_COUNT];
+        uint32           m_cavalryWaveTimer[PVP_TEAM_COUNT];
+        uint32           m_cavalryCooldownTimer[PVP_TEAM_COUNT];
+        ObjectGuid       m_stabledMountGuids[PVP_TEAM_COUNT][BG_AV_MAX_STABLED_VISUALS];
+        uint8            m_stabledMountCount[PVP_TEAM_COUNT];
+        ObjectGuid       m_cavalryUnitGuids[PVP_TEAM_COUNT][BG_AV_MAX_CAVALRY_UNITS];
+        float            m_cavalryPos[PVP_TEAM_COUNT][3];
+
         AVAssaultState   m_groundAssaultState[PVP_TEAM_COUNT];
+        uint32           m_gaAutoStartTimer[PVP_TEAM_COUNT];
+        uint32           m_gaWaveTimer[PVP_TEAM_COUNT];
+        uint32           m_gaCooldownTimer[PVP_TEAM_COUNT];
+        ObjectGuid       m_gaUnitGuids[PVP_TEAM_COUNT][BG_AV_MAX_GROUND_ASSAULT_UNITS];
+        float            m_groundAssaultPos[PVP_TEAM_COUNT][3];
+
         ObjectGuid       m_korrakGuid;
 };
 

@@ -17,7 +17,7 @@
 /* ScriptData
 SDName: Battleground_AV
 SD%Complete: 100
-SDComment: Alterac Valley Epic 2005 Phase 2: Ivus the Forest Lord, Lokholar the Ice Lord, Arch Druid Renferal, Primalist Thurloga, and 10-player Summoning Ritual event handler.
+SDComment: Alterac Valley Epic 2005 Phase 2+3: Ivus & Lokholar, Arch Druid Renferal, Primalist Thurloga, Summoning Rituals, Wing Commanders & Air Strikes, Cavalry Taming & Charges, and Ground Assaults.
 SDCategory: Battlegrounds
 EndScriptData */
 
@@ -25,6 +25,9 @@ EndScriptData */
 #include "BattleGround/BattleGroundAV.h"
 #include "BattleGround/BattleGroundMgr.h"
 #include "Entities/GameObject.h"
+#include "Grids/CellImpl.h"
+#include "Grids/GridNotifiers.h"
+#include "Grids/GridNotifiersImpl.h"
 #include "Spells/SpellAuras.h"
 #include "Log/Log.h"
 
@@ -1388,8 +1391,1289 @@ bool ProcessEventId_event_av_summon_elemental(uint32 uiEventId, Object* pSource,
     return false;
 }
 
+/*######
+## Phase 3 Shared Valley Road Spine (100% verified BattleBotPath points, North -> South)
+######*/
+
+namespace
+{
+    static AvWaypoint const s_avValleyRoadN2S[] =
+    {
+        {   648.59f,  -33.87f, 47.16f }, // 0  Dun Baldar Aid Station
+        {   633.12f,  -67.77f, 41.39f }, // 1  DB Crossroad 2
+        {   629.78f,  -99.92f, 40.65f }, // 2  DB Crossroad 1 (North Bunker exit)
+        {   620.25f, -135.03f, 33.44f }, // 3  DB Bridge North
+        {   625.31f, -191.93f, 38.78f }, // 4  DB Bridge Mid
+        {   633.78f, -257.85f, 33.11f }, // 5  DB Bridge South
+        {   638.09f, -287.84f, 30.15f }, // 6  Stormpike Crossroad
+        {   621.33f, -324.86f, 30.13f }, // 7  Stormpike South
+        {   597.59f, -336.74f, 30.29f }, // 8  Stormpike Slope Top
+        {   557.53f, -324.37f, 15.73f }, // 9  Stormpike Slope Mid
+        {   517.58f, -324.73f, -1.04f }, // 10 Stormpike Valley Floor
+        {   462.54f, -368.53f, -1.24f }, // 11 Valley North
+        {   401.92f, -389.57f, -1.24f }, // 12 Alliance Slope Crossroad
+        {   352.98f, -389.72f, -0.51f }, // 13 Icewing Valley
+        {   315.12f, -384.08f, -0.80f }, // 14 Below SP Lumber Mill (Jeztor join)
+        {   277.87f, -393.88f, 11.32f }, // 15 Icewing Approach
+        {   232.21f, -406.17f, 41.25f }, // 16 Icewing Bunker Crossroad (Guse join)
+        {   170.28f, -400.06f, 42.80f }, // 17 Icewing South
+        {   123.15f, -375.13f, 42.90f }, // 18 Stonehearth GY Crossroad
+        {    82.04f, -321.37f, 33.94f }, // 19 Stonehearth Ramp
+        {    28.13f, -302.59f, 15.08f }, // 20 Stonehearth Outpost
+        {    22.19f, -244.84f, 14.09f }, // 21 Stonehearth South
+        {   -41.72f, -231.88f, 10.30f }, // 22 Balinda East Road
+        {  -119.03f, -245.73f,  9.13f }, // 23 Field of Strife North
+        {  -147.60f, -253.49f,  6.78f }, // 24 Field of Strife Crossroad
+        {  -206.65f, -264.66f,  6.67f }, // 25 Alliance Circle / FoS North-Mid
+        {  -244.92f, -272.52f,  6.67f }, // 26 FoS Center
+        {  -294.67f, -283.62f,  6.67f }, // 27 FoS South-Mid
+        {  -360.26f, -299.91f,  9.76f }, // 28 Horde Circle / FoS South
+        {  -387.65f, -312.29f, 21.50f }, // 29 Iceblood Approach
+        {  -398.60f, -318.18f, 18.58f }, // 30 Iceblood Rise
+        {  -440.98f, -326.83f, 18.98f }, // 31 Iceblood Ramp Bottom
+        {  -450.55f, -332.55f, 25.45f }, // 32 Iceblood Ramp Mid
+        {  -455.42f, -336.25f, 30.52f }, // 33 Iceblood Ramp Top
+        {  -486.03f, -344.50f, 29.48f }, // 34 Iceblood Choke
+        {  -544.32f, -335.20f, 37.65f }, // 35 Iceblood Tower North
+        {  -579.70f, -315.04f, 46.35f }, // 36 Iceblood Tower Crossroad
+        {  -618.13f, -346.85f, 55.22f }, // 37 Iceblood GY North
+        {  -614.14f, -396.50f, 60.86f }, // 38 Iceblood GY Flag
+        {  -653.80f, -387.04f, 62.08f }, // 39 Iceblood South
+        {  -711.44f, -362.86f, 66.75f }, // 40 Tower Point Crossroad
+        {  -748.79f, -344.15f, 66.73f }, // 41 Tower Point East
+        {  -759.77f, -342.30f, 67.22f }, // 42 Tower Point Bottom (Slidore join)
+        {  -773.39f, -335.63f, 66.42f }, // 43 Tower Point Ramp Top
+        {  -796.76f, -340.44f, 61.58f }, // 44 Tower Point Ramp Mid
+        {  -828.75f, -348.59f, 50.10f }, // 45 Tower Point Ramp Bottom
+        {  -888.68f, -365.69f, 49.37f }, // 46 Frostwolf Road North
+        {  -934.23f, -388.41f, 48.99f }, // 47 Frostwolf Road Mid
+        {  -993.78f, -397.62f, 50.09f }, // 48 Frostwolf Road Bend
+        { -1047.38f, -380.34f, 51.14f }, // 49 Frostwolf GY North
+        { -1066.70f, -361.10f, 51.39f }, // 50 Frostwolf GY Approach
+        { -1081.32f, -348.20f, 54.58f }, // 51 Frostwolf GY Flag (Horde Cav join)
+        { -1112.80f, -338.77f, 53.49f }, // 52 Frostwolf Village North
+        { -1160.92f, -352.50f, 51.71f }, // 53 Frostwolf Village Mid
+        { -1181.12f, -360.00f, 52.45f }, // 54 Frostwolf Village South
+        { -1210.16f, -366.52f, 55.63f }, // 55 Frostwolf Village Bend (Vipore join)
+        { -1238.08f, -364.75f, 59.37f }, // 56 Frostwolf South Road
+        { -1242.44f, -361.62f, 59.74f }, // 57 Frostwolf Gate Approach
+        { -1246.25f, -350.16f, 59.49f }, // 58 Frostwolf Keep Base Road
+        { -1238.46f, -325.95f, 60.08f }, // 59 Frostwolf Village Smith Road
+    };
+
+    static uint32 const s_avValleyRoadCount = uint32(sizeof(s_avValleyRoadN2S) / sizeof(s_avValleyRoadN2S[0]));
+
+    static void AppendRoadRange(std::vector<AvWaypoint>& out, uint32 fromIdx, uint32 toIdx)
+    {
+        if (fromIdx >= s_avValleyRoadCount || toIdx >= s_avValleyRoadCount)
+            return;
+
+        if (fromIdx <= toIdx)
+        {
+            for (uint32 i = fromIdx; i <= toIdx; ++i)
+                out.push_back(s_avValleyRoadN2S[i]);
+        }
+        else
+        {
+            for (uint32 i = fromIdx; ; --i)
+            {
+                out.push_back(s_avValleyRoadN2S[i]);
+                if (i == toIdx)
+                    break;
+            }
+        }
+    }
+
+    static bool PlayerMeetsAirStrikeRep(Player const* pPlayer, PvpTeamIndex team)
+    {
+        if (!pPlayer)
+            return false;
+#ifdef ENABLE_PLAYERBOTS
+        if (pPlayer->GetPlayerbotAI())
+            return true;
+#endif
+        uint32 const fac = (team == TEAM_INDEX_ALLIANCE) ? BG_AV_FACTION_ID_STORMPIKE : BG_AV_FACTION_ID_FROSTWOLF;
+        return pPlayer->GetReputationRank(fac) >= REP_REVERED;
+    }
+
+    static void GrantItemViaSpellOrFallback(Player* pPlayer, uint32 spellId, uint32 itemId)
+    {
+        if (!pPlayer || !itemId)
+            return;
+
+        if (pPlayer->HasItemCount(itemId, 1, true))
+            return;
+
+        if (spellId)
+            pPlayer->CastSpell(pPlayer, spellId, TRIGGERED_OLD_TRIGGERED);
+
+        if (!pPlayer->HasItemCount(itemId, 1, true))
+            pPlayer->StoreNewItemInBestSlots(itemId, 1);
+    }
+}
+
+/*######
+## npc_av_wing_commander (13438 Slidore, 13439 Vipore, 13437 Ichman / 13179 Guse, 13180 Jeztor, 13181 Mulverick)
+######*/
+
+struct npc_av_wing_commanderAI : public ScriptedAI
+{
+    explicit npc_av_wing_commanderAI(Creature* pCreature)
+        : ScriptedAI(pCreature),
+          m_team(TEAM_INDEX_ALLIANCE),
+          m_wcIdx(0),
+          m_escorting(false),
+          m_wpIndex(0),
+          m_combatAnchorX(pCreature->GetPositionX()),
+          m_combatAnchorY(pCreature->GetPositionY()),
+          m_combatAnchorZ(pCreature->GetPositionZ()),
+          m_lastOocX(pCreature->GetPositionX()),
+          m_lastOocY(pCreature->GetPositionY()),
+          m_stuckMs(0),
+          m_triedDirectMove(false),
+          m_consecutiveStuckSkips(0),
+          m_moveWatchdogTimer(1500)
+    {
+        BattleGroundAV::GetWingCommanderTeamIdx(pCreature->GetEntry(), m_team, m_wcIdx);
+    }
+
+    void Reset() override
+    {
+    }
+
+    void ResetStuckTracker(bool clearConsecutive = false)
+    {
+        m_lastOocX = m_creature->GetPositionX();
+        m_lastOocY = m_creature->GetPositionY();
+        m_stuckMs = 0;
+        m_triedDirectMove = false;
+        if (clearConsecutive)
+            m_consecutiveStuckSkips = 0;
+    }
+
+    void BuildRescuePath()
+    {
+        m_path.clear();
+
+        if (m_team == TEAM_INDEX_ALLIANCE)
+        {
+            if (m_wcIdx == 0) // Slidore: Tower Point -> Dun Baldar
+            {
+                m_path.push_back({ -766.11f, -357.95f, 68.70f });
+                m_path.push_back({ -759.77f, -342.30f, 67.22f });
+                AppendRoadRange(m_path, 41, 1);
+                m_path.push_back({ 641.50f, -54.00f, 42.30f });
+            }
+            else if (m_wcIdx == 1) // Vipore: Frostwolf Village -> Dun Baldar
+            {
+                AppendRoadRange(m_path, 55, 1);
+                m_path.push_back({ 644.50f, -49.50f, 42.80f });
+            }
+            else // Ichman: West Frostwolf Tower -> Frostwolf Keep gate -> Dun Baldar
+            {
+                m_path.push_back({ -1306.39f, -269.65f, 92.05f });
+                m_path.push_back({ -1315.58f, -275.04f, 91.11f });
+                m_path.push_back({ -1320.18f, -289.81f, 90.47f });
+                m_path.push_back({ -1278.52f, -288.09f, 86.47f });
+                m_path.push_back({ -1257.24f, -272.39f, 72.93f });
+                m_path.push_back({ -1236.28f, -251.08f, 73.33f });
+                m_path.push_back({ -1207.09f, -259.72f, 72.69f });
+                m_path.push_back({ -1216.36f, -296.15f, 70.05f });
+                m_path.push_back({ -1238.46f, -325.95f, 60.08f });
+                AppendRoadRange(m_path, 58, 1);
+                m_path.push_back({ 638.50f, -49.00f, 42.60f });
+            }
+        }
+        else
+        {
+            if (m_wcIdx == 0) // Guse: Icewing Bunker spiral -> Frostwolf Village
+            {
+                m_path.push_back({ 200.79f, -361.88f, 56.38f });
+                m_path.push_back({ 206.69f, -377.63f, 56.39f });
+                m_path.push_back({ 214.64f, -374.75f, 56.38f });
+                m_path.push_back({ 204.64f, -363.32f, 49.27f });
+                m_path.push_back({ 199.00f, -374.95f, 49.27f });
+                m_path.push_back({ 208.56f, -367.64f, 44.89f });
+                m_path.push_back({ 233.60f, -348.56f, 42.47f });
+                m_path.push_back({ 243.69f, -361.50f, 43.26f });
+                AppendRoadRange(m_path, 16, 59);
+                m_path.push_back({ -1244.00f, -323.00f, 61.50f });
+            }
+            else if (m_wcIdx == 1) // Jeztor: SP Lumber Mill -> Frostwolf Village
+            {
+                AppendRoadRange(m_path, 14, 59);
+                m_path.push_back({ -1247.50f, -320.00f, 62.00f });
+            }
+            else // Mulverick: DB North Bunker spiral -> Frostwolf Village
+            {
+                m_path.push_back({ 672.69f, -142.49f, 63.66f });
+                m_path.push_back({ 669.38f, -135.55f, 63.66f });
+                m_path.push_back({ 678.01f, -125.25f, 63.67f });
+                m_path.push_back({ 684.15f, -127.20f, 63.65f });
+                m_path.push_back({ 676.46f, -140.68f, 56.54f });
+                m_path.push_back({ 689.79f, -142.71f, 56.54f });
+                m_path.push_back({ 679.01f, -135.63f, 52.00f });
+                m_path.push_back({ 661.43f, -124.15f, 49.64f });
+                m_path.push_back({ 659.71f, -104.84f, 51.50f });
+                m_path.push_back({ 642.07f,  -93.74f, 46.12f });
+                AppendRoadRange(m_path, 2, 59);
+                m_path.push_back({ -1242.00f, -327.00f, 60.80f });
+            }
+        }
+    }
+
+    void MoveToCurrentWaypoint(bool generatePath = true)
+    {
+        if (m_wpIndex >= m_path.size())
+            return;
+
+        AvWaypoint const& wp = m_path[m_wpIndex];
+        float const z = ResolveGroundZ(m_creature->GetMap(), wp.x, wp.y, wp.z);
+        m_creature->SetWalk(false);
+        m_creature->GetMotionMaster()->Clear(false, true);
+        m_creature->GetMotionMaster()->MovePoint(m_wpIndex, wp.x, wp.y, z, FORCED_MOVEMENT_RUN, generatePath);
+    }
+
+    void RestoreNormalState()
+    {
+        SetReactState(REACT_DEFENSIVE);
+        SetCombatMovement(true);
+        m_creature->SetSpeedRate(MOVE_RUN, 1.0f);
+    }
+
+    void CompleteArrival()
+    {
+        m_escorting = false;
+        RestoreNormalState();
+        ResetStuckTracker(true);
+        if (BattleGroundAV* av = GetAV(m_creature))
+            av->OnWingCommanderArrivedHome(m_team, m_wcIdx);
+    }
+
+    void AttackStart(Unit* pWho) override
+    {
+        if (m_escorting)
+            return;
+        ScriptedAI::AttackStart(pWho);
+    }
+
+    void EnterEvadeMode() override
+    {
+        if (m_escorting)
+        {
+            m_creature->CombatStopWithPets(true);
+            m_creature->getThreatManager().clearReferences();
+            m_creature->RemoveAllAurasOnEvade();
+            ResetStuckTracker(true);
+            MoveToCurrentWaypoint(true);
+            return;
+        }
+        ScriptedAI::EnterEvadeMode();
+    }
+
+    void Aggro(Unit* /*pWho*/) override
+    {
+        ResetStuckTracker(false);
+        m_combatAnchorX = m_creature->GetPositionX();
+        m_combatAnchorY = m_creature->GetPositionY();
+        m_combatAnchorZ = m_creature->GetPositionZ();
+    }
+
+    void ReceiveAIEvent(AIEventType eventType, Unit* /*sender*/, Unit* /*invoker*/, uint32 /*miscValue*/) override
+    {
+        if (eventType == AI_EVENT_CUSTOM_A)
+        {
+            static int32 const rescueBct[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+            {
+                { BCT_WC_RESCUE_SLIDORE, BCT_WC_RESCUE_VIPORE, BCT_WC_RESCUE_ICHMAN },
+                { BCT_WC_RESCUE_GUSE,    BCT_WC_RESCUE_JEZTOR, BCT_WC_RESCUE_MULVERICK },
+            };
+
+            BuildRescuePath();
+            m_escorting = true;
+            m_wpIndex = 0;
+            m_moveWatchdogTimer = 1500;
+            ResetStuckTracker(true);
+            m_creature->CombatStopWithPets(true);
+            m_creature->getThreatManager().clearReferences();
+            SetReactState(REACT_PASSIVE);
+            SetCombatMovement(false);
+            m_creature->SetWalk(false);
+            m_creature->SetSpeedRate(MOVE_RUN, 1.35f);
+            DoBroadcastText(rescueBct[m_team][m_wcIdx], m_creature);
+            MoveToCurrentWaypoint(true);
+        }
+        else if (eventType == AI_EVENT_CUSTOM_B)
+        {
+            m_escorting = false;
+            m_wpIndex = 0;
+            ResetStuckTracker(true);
+            RestoreNormalState();
+        }
+    }
+
+    void MovementInform(uint32 uiMotionType, uint32 uiPointId) override
+    {
+        if (!m_escorting || uiMotionType != POINT_MOTION_TYPE || uiPointId != m_wpIndex)
+            return;
+
+        ResetStuckTracker(true);
+        ++m_wpIndex;
+        if (m_wpIndex >= m_path.size())
+            CompleteArrival();
+        else
+            MoveToCurrentWaypoint(true);
+    }
+
+    void JustDied(Unit* /*pKiller*/) override
+    {
+        m_escorting = false;
+        RestoreNormalState();
+        if (BattleGroundAV* av = GetAV(m_creature))
+            av->OnWingCommanderDied(m_team, m_wcIdx);
+    }
+
+    void UpdateAI(const uint32 uiDiff) override
+    {
+        if (!m_escorting)
+        {
+            if (m_creature->SelectHostileTarget() && m_creature->GetVictim())
+                DoMeleeAttackIfReady();
+            return;
+        }
+
+        if (m_wpIndex >= m_path.size())
+            return;
+
+        if (m_moveWatchdogTimer <= uiDiff)
+        {
+            m_moveWatchdogTimer = 1500;
+            AvWaypoint const& wp = m_path[m_wpIndex];
+
+            if (m_creature->GetDistance2d(wp.x, wp.y) <= 4.5f)
+            {
+                ResetStuckTracker(true);
+                ++m_wpIndex;
+                if (m_wpIndex >= m_path.size())
+                    CompleteArrival();
+                else
+                    MoveToCurrentWaypoint(true);
+            }
+            else if (!m_creature->hasUnitState(UNIT_STAT_NO_FREE_MOVE) && !m_creature->IsNonMeleeSpellCasted(false))
+            {
+                float const moved = m_creature->GetDistance2d(m_lastOocX, m_lastOocY);
+                m_lastOocX = m_creature->GetPositionX();
+                m_lastOocY = m_creature->GetPositionY();
+
+                if (moved >= 1.5f)
+                {
+                    m_stuckMs = 0;
+                    m_triedDirectMove = false;
+                    m_consecutiveStuckSkips = 0;
+                    if (m_creature->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+                        MoveToCurrentWaypoint(true);
+                }
+                else
+                {
+                    m_stuckMs += 1500;
+                    if (m_stuckMs >= 9000)
+                    {
+                        float const wpZ = ResolveGroundZ(m_creature->GetMap(), wp.x, wp.y, wp.z);
+                        sLog.outBasic("[EpicAV] Wing Commander %u stuck at wp %u/%u (pos %.1f, %.1f, %.1f -> wp %.1f, %.1f, %.1f) -> advancing.",
+                            m_creature->GetEntry(), m_wpIndex, uint32(m_path.size()),
+                            m_creature->GetPositionX(), m_creature->GetPositionY(), m_creature->GetPositionZ(),
+                            wp.x, wp.y, wpZ);
+
+                        if (m_wpIndex + 1 >= m_path.size())
+                        {
+                            m_creature->NearTeleportTo(wp.x, wp.y, wpZ, m_creature->GetOrientation());
+                            CompleteArrival();
+                        }
+                        else if (m_consecutiveStuckSkips >= 1)
+                        {
+                            m_creature->NearTeleportTo(wp.x, wp.y, wpZ, m_creature->GetOrientation());
+                            ResetStuckTracker(true);
+                            ++m_wpIndex;
+                            MoveToCurrentWaypoint(true);
+                        }
+                        else
+                        {
+                            ++m_consecutiveStuckSkips;
+                            ResetStuckTracker(false);
+                            ++m_wpIndex;
+                            MoveToCurrentWaypoint(true);
+                        }
+                    }
+                    else if (m_stuckMs >= 4500 && !m_triedDirectMove)
+                    {
+                        m_triedDirectMove = true;
+                        MoveToCurrentWaypoint(false);
+                    }
+                    else if (m_creature->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+                    {
+                        MoveToCurrentWaypoint(!m_triedDirectMove);
+                    }
+                }
+            }
+        }
+        else
+            m_moveWatchdogTimer -= uiDiff;
+    }
+
+    PvpTeamIndex            m_team;
+    uint8                   m_wcIdx;
+    bool                    m_escorting;
+    uint32                  m_wpIndex;
+    std::vector<AvWaypoint> m_path;
+    float                   m_combatAnchorX;
+    float                   m_combatAnchorY;
+    float                   m_combatAnchorZ;
+    float                   m_lastOocX;
+    float                   m_lastOocY;
+    uint32                  m_stuckMs;
+    bool                    m_triedDirectMove;
+    uint8                   m_consecutiveStuckSkips;
+    uint32                  m_moveWatchdogTimer;
+};
+
+bool GossipHello_npc_av_wing_commander(Player* pPlayer, Creature* pCreature)
+{
+    if (pCreature->isQuestGiver())
+        pPlayer->PrepareQuestMenu(pCreature->GetObjectGuid());
+
+    if (BattleGroundAV* av = GetAV(pCreature))
+    {
+        PvpTeamIndex wcTeam = TEAM_INDEX_ALLIANCE;
+        uint8 wcIdx = 0;
+        if (av->IsWarMachineEnabled() && BattleGroundAV::GetWingCommanderTeamIdx(pCreature->GetEntry(), wcTeam, wcIdx))
+        {
+            PvpTeamIndex const playerTeam = GetTeamIndexByTeamId(pPlayer->GetTeam());
+            if (playerTeam == wcTeam)
+            {
+                AVWingCmdrState const state = av->GetWingCommanderState(wcTeam, wcIdx);
+                if (state == WC_CAPTIVE)
+                {
+                    pPlayer->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT,
+                        "Follow me! I will escort you safely back to base!",
+                        GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+                }
+                else if (state == WC_AIRSTRIKE_READY && PlayerMeetsAirStrikeRep(pPlayer, wcTeam))
+                {
+                    pPlayer->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT,
+                        "Give me your Signal Beacon! Let us call in the Air Strike!",
+                        GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 2);
+                }
+            }
+        }
+    }
+
+    pPlayer->SEND_GOSSIP_MENU(pPlayer->GetGossipTextId(pCreature), pCreature->GetObjectGuid());
+    return true;
+}
+
+bool GossipSelect_npc_av_wing_commander(Player* pPlayer, Creature* pCreature, uint32 uiSender, uint32 uiAction)
+{
+    if (uiSender != GOSSIP_SENDER_MAIN)
+        return false;
+
+    BattleGroundAV* av = GetAV(pCreature);
+    PvpTeamIndex wcTeam = TEAM_INDEX_ALLIANCE;
+    uint8 wcIdx = 0;
+    if (!av || !BattleGroundAV::GetWingCommanderTeamIdx(pCreature->GetEntry(), wcTeam, wcIdx))
+        return false;
+
+    if (GetTeamIndexByTeamId(pPlayer->GetTeam()) != wcTeam)
+        return false;
+
+    if (uiAction == GOSSIP_ACTION_INFO_DEF + 1)
+    {
+        pPlayer->CLOSE_GOSSIP_MENU();
+        av->StartWingCommanderEscort(wcTeam, wcIdx);
+        return true;
+    }
+
+    if (uiAction == GOSSIP_ACTION_INFO_DEF + 2)
+    {
+        pPlayer->CLOSE_GOSSIP_MENU();
+        if (av->GetWingCommanderState(wcTeam, wcIdx) == WC_AIRSTRIKE_READY && PlayerMeetsAirStrikeRep(pPlayer, wcTeam))
+        {
+            uint32 const conjureSpell = av->GetBeaconConjureSpellId(wcTeam, wcIdx);
+            uint32 const beaconItem = av->GetBeaconItemId(wcTeam, wcIdx);
+            GrantItemViaSpellOrFallback(pPlayer, conjureSpell, beaconItem);
+            sLog.outBasic("[EpicAV] %s granted Beacon item %u (spell %u) to %s.",
+                pCreature->GetName(), beaconItem, conjureSpell, pPlayer->GetName());
+        }
+        return true;
+    }
+
+    return false;
+}
+
+/*######
+## npc_av_aerial_unit (14946/14948/14947 Gryphons, 14943/14944/14945 War Riders)
+######*/
+
+struct npc_av_aerial_unitAI : public ScriptedAI
+{
+    explicit npc_av_aerial_unitAI(Creature* pCreature)
+        : ScriptedAI(pCreature),
+          m_team(TEAM_INDEX_ALLIANCE),
+          m_wcIdx(0),
+          m_wpIndex(0),
+          m_loopStartIdx(3),
+          m_moveWatchdogTimer(2000),
+          m_strafeTimer(4000),
+          m_spellCycle(0)
+    {
+        BattleGroundAV::GetAerialTeamIdx(pCreature->GetEntry(), m_team, m_wcIdx);
+        pCreature->SetActiveObjectState(true);
+        pCreature->SetLevitate(true);
+        pCreature->SetCanFly(true);
+        pCreature->SetWalk(false);
+        SetCombatMovement(false);
+
+        BuildFlightPath();
+        FlyToCurrentWaypoint();
+    }
+
+    void Reset() override {}
+    void AttackStart(Unit* /*pWho*/) override {}
+    void MoveInLineOfSight(Unit* /*pWho*/) override {}
+    void EnterEvadeMode() override {}
+
+    void BuildFlightPath()
+    {
+        m_path.clear();
+
+        float fx = -270.0f, fy = -290.0f, fz = 10.0f;
+        if (BattleGroundAV* av = GetAV(m_creature))
+            av->GetBeaconFocusPos(m_team, m_wcIdx, fx, fy, fz);
+
+        if (m_team == TEAM_INDEX_ALLIANCE)
+        {
+            m_path.push_back({  625.31f, -191.93f, 52.0f }); // 0 DB Bridge (+13y)
+            m_path.push_back({  232.21f, -406.17f, 54.0f }); // 1 Icewing (+13y)
+            m_path.push_back({   28.13f, -302.59f, 28.0f }); // 2 Stonehearth (+13y)
+            m_loopStartIdx = 3;
+            m_path.push_back({ fx, fy, fz + 13.0f });        // 3 Beacon Focus (+13y)
+            m_path.push_back({ -544.32f, -335.20f, 50.0f }); // 4 Iceblood (+13y)
+            m_path.push_back({ -773.39f, -335.63f, 79.0f }); // 5 Tower Point (+13y)
+            m_path.push_back({ -1112.80f, -338.77f, 66.0f });// 6 Frostwolf Village (+13y)
+            m_path.push_back({ -773.39f, -335.63f, 79.0f }); // 7 Return TP
+            m_path.push_back({ -544.32f, -335.20f, 50.0f }); // 8 Return IB
+        }
+        else
+        {
+            m_path.push_back({ -1081.32f, -348.20f, 67.0f });// 0 Frostwolf GY (+13y)
+            m_path.push_back({  -773.39f, -335.63f, 79.0f });// 1 Tower Point (+13y)
+            m_path.push_back({  -544.32f, -335.20f, 50.0f });// 2 Iceblood (+13y)
+            m_loopStartIdx = 3;
+            m_path.push_back({ fx, fy, fz + 13.0f });        // 3 Beacon Focus (+13y)
+            m_path.push_back({    28.13f, -302.59f, 28.0f });// 4 Stonehearth (+13y)
+            m_path.push_back({   232.21f, -406.17f, 54.0f });// 5 Icewing (+13y)
+            m_path.push_back({   597.59f, -336.74f, 44.0f });// 6 Stormpike (+13y)
+            m_path.push_back({   232.21f, -406.17f, 54.0f });// 7 Return IW
+            m_path.push_back({    28.13f, -302.59f, 28.0f });// 8 Return SH
+        }
+    }
+
+    void FlyToCurrentWaypoint()
+    {
+        if (m_wpIndex >= m_path.size())
+            return;
+
+        AvWaypoint const& wp = m_path[m_wpIndex];
+        m_creature->SetLevitate(true);
+        m_creature->SetCanFly(true);
+        m_creature->SetWalk(false);
+        m_creature->GetMotionMaster()->Clear(false, true);
+        m_creature->GetMotionMaster()->MovePoint(m_wpIndex, wp.x, wp.y, wp.z, FORCED_MOVEMENT_FLIGHT, false);
+    }
+
+    void AdvanceFlightWaypoint()
+    {
+        ++m_wpIndex;
+        if (m_wpIndex >= m_path.size())
+            m_wpIndex = std::min<uint32>(m_loopStartIdx, uint32(m_path.size() - 1));
+        FlyToCurrentWaypoint();
+    }
+
+    void MovementInform(uint32 uiMotionType, uint32 uiPointId) override
+    {
+        if (uiMotionType != POINT_MOTION_TYPE || uiPointId != m_wpIndex)
+            return;
+        AdvanceFlightWaypoint();
+    }
+
+    void JustDied(Unit* /*pKiller*/) override
+    {
+        if (BattleGroundAV* av = GetAV(m_creature))
+            av->OnAerialUnitDied(m_team, m_wcIdx);
+    }
+
+    void UpdateAI(const uint32 uiDiff) override
+    {
+        // Strict 4.0s minimum spell GCD for 40v40 tick-diff safety
+        if (m_strafeTimer <= uiDiff)
+        {
+            m_strafeTimer = 4000;
+
+            Unit* bestTarget = nullptr;
+            float bestDist = 46.0f;
+
+            // Prioritize hostile players within 45y (low-cost WorldObjects scan first)
+            UnitList targets;
+            MaNGOS::AnyUnfriendlyUnitInObjectRangeCheck u_check(m_creature, 45.0f);
+            MaNGOS::UnitListSearcher<MaNGOS::AnyUnfriendlyUnitInObjectRangeCheck> searcher(targets, u_check);
+            Cell::VisitWorldObjects(m_creature, searcher, 45.0f);
+            if (targets.empty())
+                Cell::VisitGridObjects(m_creature, searcher, 45.0f);
+
+            for (Unit* u : targets)
+            {
+                if (!u || !u->IsAlive())
+                    continue;
+                float const d = m_creature->GetDistance(u);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    bestTarget = u;
+                }
+            }
+
+            if (bestTarget)
+            {
+                // 15285 Fireball Volley has 20y caster-centered AoE radius; use it when directly overhead (<=19y 3D),
+                // otherwise bomb ground target with 21188 Stun Bomb Attack (100y dest-loc AoE).
+                uint32 const cycle = (m_spellCycle++) % 2;
+                if (cycle == 0 && bestDist <= 19.0f)
+                    m_creature->CastSpell(bestTarget, BG_AV_SPELL_AERIAL_FIREBALL_VOLLEY, TRIGGERED_OLD_TRIGGERED);
+                else
+                    m_creature->CastSpell(bestTarget->GetPositionX(), bestTarget->GetPositionY(), bestTarget->GetPositionZ(),
+                        BG_AV_SPELL_AERIAL_STUN_BOMB, TRIGGERED_OLD_TRIGGERED);
+            }
+        }
+        else
+            m_strafeTimer -= uiDiff;
+
+        if (m_moveWatchdogTimer <= uiDiff)
+        {
+            m_moveWatchdogTimer = 2000;
+            if (!m_path.empty() && m_wpIndex < m_path.size())
+            {
+                AvWaypoint const& wp = m_path[m_wpIndex];
+                if (m_creature->GetDistance2d(wp.x, wp.y) <= 8.0f)
+                    AdvanceFlightWaypoint();
+                else if (m_creature->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+                    FlyToCurrentWaypoint();
+            }
+        }
+        else
+            m_moveWatchdogTimer -= uiDiff;
+    }
+
+    PvpTeamIndex            m_team;
+    uint8                   m_wcIdx;
+    uint32                  m_wpIndex;
+    uint32                  m_loopStartIdx;
+    std::vector<AvWaypoint> m_path;
+    uint32                  m_moveWatchdogTimer;
+    uint32                  m_strafeTimer;
+    uint32                  m_spellCycle;
+};
+
+/*######
+## npc_av_tameable_mount (10990 Alterac Ram / 10981 Frostwolf)
+######*/
+
+struct npc_av_tameable_mountAI : public ScriptedAI
+{
+    explicit npc_av_tameable_mountAI(Creature* pCreature)
+        : ScriptedAI(pCreature),
+          m_isRam(pCreature->GetEntry() == BG_AV_NPC_ALTERAC_RAM),
+          m_team(m_isRam ? TEAM_INDEX_ALLIANCE : TEAM_INDEX_HORDE),
+          m_tamed(false),
+          m_checkTimer(500)
+    {
+    }
+
+    void Reset() override
+    {
+        if (m_tamed)
+            ReleaseTame(false);
+    }
+
+    void AttackStart(Unit* pWho) override
+    {
+        if (m_tamed)
+            return;
+        ScriptedAI::AttackStart(pWho);
+    }
+
+    void JustDied(Unit* /*pKiller*/) override
+    {
+        if (m_tamed)
+        {
+            m_creature->SetActiveObjectState(false);
+            m_tamed = false;
+            m_tamerGuid.Clear();
+        }
+    }
+
+    void ClearTameAuras()
+    {
+        m_creature->RemoveAurasDueToSpell(m_isRam ? BG_AV_SPELL_TAME_RAM_AURA : BG_AV_SPELL_TAME_WOLF_AURA);
+        m_creature->RemoveAurasDueToSpell(m_isRam ? BG_AV_SPELL_TAME_RAM_COLLAR : BG_AV_SPELL_TAME_WOLF_MUZZLE);
+    }
+
+    void ReleaseTame(bool evade)
+    {
+        ClearTameAuras();
+        m_creature->SetActiveObjectState(false);
+        m_tamed = false;
+        m_tamerGuid.Clear();
+        if (evade)
+            ScriptedAI::EnterEvadeMode();
+    }
+
+    void SpellHit(Unit* pCaster, const SpellEntry* pSpell) override
+    {
+        if (m_tamed || !pCaster || !pCaster->IsPlayer() || !pSpell)
+            return;
+
+        uint32 const expectedSpell = m_isRam ? BG_AV_SPELL_TAME_RAM_COLLAR : BG_AV_SPELL_TAME_WOLF_MUZZLE;
+        if (pSpell->Id != expectedSpell)
+            return;
+
+        Player* pPlayer = static_cast<Player*>(pCaster);
+        Team const expectedTeam = m_isRam ? ALLIANCE : HORDE;
+        if (pPlayer->GetTeam() != expectedTeam)
+            return;
+
+        BattleGroundAV* av = GetAV(m_creature);
+        if (!av || !av->IsWarMachineEnabled())
+            return;
+
+        m_tamed = true;
+        m_tamerGuid = pPlayer->GetObjectGuid();
+        m_checkTimer = 500;
+
+        m_creature->CombatStopWithPets(true);
+        m_creature->getThreatManager().clearReferences();
+        m_creature->SetActiveObjectState(true);
+        m_creature->SetWalk(false);
+        m_creature->CastSpell(m_creature, m_isRam ? BG_AV_SPELL_TAME_RAM_AURA : BG_AV_SPELL_TAME_WOLF_AURA, TRIGGERED_OLD_TRIGGERED);
+        m_creature->GetMotionMaster()->Clear(false, true);
+        m_creature->GetMotionMaster()->MoveFollow(pPlayer, 2.5f, M_PI_F, true);
+
+        sLog.outDetail("[EpicAV] %s collared/muzzled %s (entry %u) -> following to stables.",
+            pPlayer->GetName(), m_creature->GetName(), m_creature->GetEntry());
+    }
+
+    void UpdateAI(const uint32 uiDiff) override
+    {
+        if (m_tamed)
+        {
+            if (m_checkTimer <= uiDiff)
+            {
+                m_checkTimer = 500;
+                Player* tamer = m_creature->GetMap()->GetPlayer(m_tamerGuid);
+                if (!tamer || !tamer->IsAlive() || !tamer->IsInWorld() || m_creature->GetDistance(tamer) > 60.0f)
+                {
+                    ReleaseTame(true);
+                    return;
+                }
+
+                float const stableX = m_isRam ? 610.24f : -1244.96f;
+                float const stableY = m_isRam ? -21.85f : -638.00f;
+                if (m_creature->GetDistance2d(stableX, stableY) <= 15.0f)
+                {
+                    tamer->AreaExploredOrEventHappens(m_isRam ? BG_AV_QUEST_EMPTY_STABLES_A : BG_AV_QUEST_EMPTY_STABLES_H);
+                    if (BattleGroundAV* av = GetAV(m_creature))
+                        av->OnMountStabled(m_team, tamer);
+
+                    ClearTameAuras();
+                    m_creature->SetActiveObjectState(false);
+                    m_tamed = false;
+                    m_tamerGuid.Clear();
+                    m_creature->ForcedDespawn(500);
+                    return;
+                }
+
+                if (m_creature->GetMotionMaster()->GetCurrentMovementGeneratorType() != FOLLOW_MOTION_TYPE)
+                    m_creature->GetMotionMaster()->MoveFollow(tamer, 2.5f, M_PI_F, true);
+            }
+            else
+                m_checkTimer -= uiDiff;
+            return;
+        }
+
+        if (m_creature->SelectHostileTarget() && m_creature->GetVictim())
+            DoMeleeAttackIfReady();
+    }
+
+    bool         m_isRam;
+    PvpTeamIndex m_team;
+    bool         m_tamed;
+    ObjectGuid   m_tamerGuid;
+    uint32       m_checkTimer;
+};
+
+/*######
+## npc_av_war_assault_unit (Cavalry 13576/13440 & Ground Assault Commandos/Rangers/Reavers/Outrunners)
+######*/
+
+struct npc_av_war_assault_unitAI : public ScriptedAI
+{
+    explicit npc_av_war_assault_unitAI(Creature* pCreature)
+        : ScriptedAI(pCreature),
+          m_team(TEAM_INDEX_ALLIANCE),
+          m_isCavalry(false),
+          m_wpIndex(0),
+          m_combatAnchorX(pCreature->GetPositionX()),
+          m_combatAnchorY(pCreature->GetPositionY()),
+          m_combatAnchorZ(pCreature->GetPositionZ()),
+          m_lastOocX(pCreature->GetPositionX()),
+          m_lastOocY(pCreature->GetPositionY()),
+          m_stuckMs(0),
+          m_triedDirectMove(false),
+          m_consecutiveStuckSkips(0),
+          m_moveWatchdogTimer(1500),
+          m_leashCheckTimer(1000)
+    {
+        uint32 const entry = pCreature->GetEntry();
+        if (entry == BG_AV_NPC_STORMPIKE_RAM_RIDER)
+        {
+            m_team = TEAM_INDEX_ALLIANCE;
+            m_isCavalry = true;
+        }
+        else if (entry == BG_AV_NPC_FROSTWOLF_WOLF_RIDER)
+        {
+            m_team = TEAM_INDEX_HORDE;
+            m_isCavalry = true;
+        }
+        else if ((entry >= BG_AV_NPC_STORMPIKE_COMMANDO_BASE && entry <= BG_AV_NPC_STORMPIKE_COMMANDO_BASE + 3) ||
+                 (entry >= BG_AV_NPC_STORMPIKE_RANGER_BASE && entry <= BG_AV_NPC_STORMPIKE_RANGER_BASE + 3))
+        {
+            m_team = TEAM_INDEX_ALLIANCE;
+            m_isCavalry = false;
+        }
+        else
+        {
+            m_team = TEAM_INDEX_HORDE;
+            m_isCavalry = false;
+        }
+
+        pCreature->SetActiveObjectState(true);
+        pCreature->SetWalk(false);
+        BuildMarchPath();
+        MoveToCurrentWaypoint(true);
+    }
+
+    void Reset() override {}
+
+    void ResetStuckTracker(bool clearConsecutive = false)
+    {
+        m_lastOocX = m_creature->GetPositionX();
+        m_lastOocY = m_creature->GetPositionY();
+        m_stuckMs = 0;
+        m_triedDirectMove = false;
+        if (clearConsecutive)
+            m_consecutiveStuckSkips = 0;
+    }
+
+    void BuildMarchPath()
+    {
+        m_path.clear();
+
+        if (m_isCavalry)
+        {
+            if (m_team == TEAM_INDEX_ALLIANCE)
+            {
+                AppendRoadRange(m_path, 1, 58);
+                m_path.push_back({ -1238.46f, -325.95f, 60.08f });
+                m_path.push_back({ -1216.36f, -296.15f, 70.05f });
+                m_path.push_back({ -1236.28f, -251.08f, 73.33f });
+                m_path.push_back({ -1278.52f, -288.09f, 86.47f });
+                m_path.push_back({ -1320.18f, -289.81f, 90.47f });
+            }
+            else
+            {
+                // Verified Frostwolf Wolf Stables -> Frostwolf GY Flag road
+                m_path.push_back({ -1229.15f, -511.43f, 50.74f });
+                m_path.push_back({ -1183.44f, -484.12f, 51.85f });
+                m_path.push_back({ -1144.19f, -442.15f, 56.74f });
+                m_path.push_back({ -1107.65f, -377.76f, 51.43f });
+                AppendRoadRange(m_path, 51, 0);
+            }
+        }
+        else
+        {
+            if (m_team == TEAM_INDEX_ALLIANCE)
+            {
+                // Teravaine (-256.5, -415.5) -> Field of Strife South -> Iceblood -> Frostwolf Village
+                m_path.push_back({ -244.18f, -433.90f, 20.02f });
+                m_path.push_back({ -273.74f, -342.93f,  6.67f });
+                m_path.push_back({ -307.06f, -315.78f,  6.67f });
+                m_path.push_back({ -329.57f, -296.80f,  6.67f });
+                AppendRoadRange(m_path, 28, 55);
+            }
+            else
+            {
+                // Garrick (-499.5, -204.6) -> Field of Strife -> Stonehearth -> Icewing -> Stormpike
+                m_path.push_back({ -492.17f, -187.08f, 57.13f });
+                m_path.push_back({ -464.59f, -196.57f, 49.14f });
+                m_path.push_back({ -425.52f, -195.32f, 26.27f });
+                m_path.push_back({ -391.21f, -185.40f, 15.92f });
+                m_path.push_back({ -360.85f, -211.82f, 12.33f });
+                m_path.push_back({ -325.40f, -233.39f, 17.92f });
+                m_path.push_back({ -287.90f, -256.01f,  6.72f });
+                AppendRoadRange(m_path, 26, 6);
+            }
+        }
+    }
+
+    void MoveToCurrentWaypoint(bool generatePath = true)
+    {
+        if (m_wpIndex >= m_path.size())
+            return;
+
+        AvWaypoint const& wp = m_path[m_wpIndex];
+        float const z = ResolveGroundZ(m_creature->GetMap(), wp.x, wp.y, wp.z);
+        m_creature->SetWalk(false);
+        m_creature->GetMotionMaster()->Clear(false, true);
+        m_creature->GetMotionMaster()->MovePoint(m_wpIndex, wp.x, wp.y, z, FORCED_MOVEMENT_RUN, generatePath);
+    }
+
+    void SoftDropCombatAndResume()
+    {
+        m_creature->CombatStopWithPets(true);
+        m_creature->getThreatManager().clearReferences();
+        ResetStuckTracker(true);
+        MoveToCurrentWaypoint(true);
+    }
+
+    void EnterEvadeMode() override
+    {
+        SoftDropCombatAndResume();
+    }
+
+    void Aggro(Unit* /*pWho*/) override
+    {
+        ResetStuckTracker(false);
+        m_combatAnchorX = m_creature->GetPositionX();
+        m_combatAnchorY = m_creature->GetPositionY();
+        m_combatAnchorZ = m_creature->GetPositionZ();
+    }
+
+    void MoveInLineOfSight(Unit* pWho) override
+    {
+        if (!pWho || !pWho->IsAlive() || m_creature->GetVictim())
+            return;
+        if (!m_creature->CanAttackOnSight(pWho))
+            return;
+        if (!m_creature->IsWithinDistInMap(pWho, 28.0f) || !m_creature->IsWithinLOSInMap(pWho))
+            return;
+        AttackStart(pWho);
+    }
+
+    void MovementInform(uint32 uiMotionType, uint32 uiPointId) override
+    {
+        if (uiMotionType != POINT_MOTION_TYPE || uiPointId != m_wpIndex || m_creature->GetVictim())
+            return;
+
+        ResetStuckTracker(true);
+        if (m_wpIndex + 1 < m_path.size())
+        {
+            ++m_wpIndex;
+            MoveToCurrentWaypoint(true);
+        }
+    }
+
+    void UpdateAI(const uint32 uiDiff) override
+    {
+        if (m_creature->SelectHostileTarget() && m_creature->GetVictim())
+        {
+            if (m_leashCheckTimer <= uiDiff)
+            {
+                m_leashCheckTimer = 1000;
+                if (m_creature->GetDistance(m_combatAnchorX, m_combatAnchorY, m_combatAnchorZ) > 30.0f)
+                {
+                    SoftDropCombatAndResume();
+                    return;
+                }
+            }
+            else
+                m_leashCheckTimer -= uiDiff;
+
+            DoMeleeAttackIfReady();
+            return;
+        }
+
+        if (m_path.empty() || m_wpIndex >= m_path.size())
+            return;
+
+        if (m_moveWatchdogTimer <= uiDiff)
+        {
+            m_moveWatchdogTimer = 1500;
+            AvWaypoint const& wp = m_path[m_wpIndex];
+
+            if (m_creature->GetDistance2d(wp.x, wp.y) <= 5.5f)
+            {
+                ResetStuckTracker(true);
+                if (m_wpIndex + 1 < m_path.size())
+                {
+                    ++m_wpIndex;
+                    MoveToCurrentWaypoint(true);
+                }
+            }
+            else if (!m_creature->hasUnitState(UNIT_STAT_NO_FREE_MOVE) && !m_creature->IsNonMeleeSpellCasted(false))
+            {
+                float const moved = m_creature->GetDistance2d(m_lastOocX, m_lastOocY);
+                m_lastOocX = m_creature->GetPositionX();
+                m_lastOocY = m_creature->GetPositionY();
+
+                if (moved >= 1.5f)
+                {
+                    m_stuckMs = 0;
+                    m_triedDirectMove = false;
+                    m_consecutiveStuckSkips = 0;
+                    if (m_creature->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+                        MoveToCurrentWaypoint(true);
+                }
+                else
+                {
+                    m_stuckMs += 1500;
+                    if (m_stuckMs >= 9000)
+                    {
+                        float const wpZ = ResolveGroundZ(m_creature->GetMap(), wp.x, wp.y, wp.z);
+                        if (m_consecutiveStuckSkips >= 1)
+                        {
+                            m_creature->NearTeleportTo(wp.x, wp.y, wpZ, m_creature->GetOrientation());
+                            ResetStuckTracker(true);
+                        }
+                        else
+                        {
+                            ++m_consecutiveStuckSkips;
+                            ResetStuckTracker(false);
+                        }
+                        if (m_wpIndex + 1 < m_path.size())
+                            ++m_wpIndex;
+                        MoveToCurrentWaypoint(true);
+                    }
+                    else if (m_stuckMs >= 4500 && !m_triedDirectMove)
+                    {
+                        m_triedDirectMove = true;
+                        MoveToCurrentWaypoint(false);
+                    }
+                    else if (m_creature->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+                    {
+                        MoveToCurrentWaypoint(!m_triedDirectMove);
+                    }
+                }
+            }
+        }
+        else
+            m_moveWatchdogTimer -= uiDiff;
+    }
+
+    PvpTeamIndex            m_team;
+    bool                    m_isCavalry;
+    uint32                  m_wpIndex;
+    std::vector<AvWaypoint> m_path;
+    float                   m_combatAnchorX;
+    float                   m_combatAnchorY;
+    float                   m_combatAnchorZ;
+    float                   m_lastOocX;
+    float                   m_lastOocY;
+    uint32                  m_stuckMs;
+    bool                    m_triedDirectMove;
+    uint8                   m_consecutiveStuckSkips;
+    uint32                  m_moveWatchdogTimer;
+    uint32                  m_leashCheckTimer;
+};
+
+/*######
+## npc_av_cavalry_commander (13577 Ram Rider Commander / 13441 Wolf Rider Commander)
+######*/
+
+bool GossipHello_npc_av_cavalry_commander(Player* pPlayer, Creature* pCreature)
+{
+    if (pCreature->isQuestGiver())
+        pPlayer->PrepareQuestMenu(pCreature->GetObjectGuid());
+
+    if (BattleGroundAV* av = GetAV(pCreature))
+    {
+        bool const isAlliance = (pCreature->GetEntry() == BG_AV_NPC_RAM_RIDER_COMMANDER);
+        PvpTeamIndex const npcTeam = isAlliance ? TEAM_INDEX_ALLIANCE : TEAM_INDEX_HORDE;
+        if (av->IsWarMachineEnabled() &&
+            GetTeamIndexByTeamId(pPlayer->GetTeam()) == npcTeam &&
+            av->GetCavalryState(npcTeam) == CAV_READY)
+        {
+            char const* text = isAlliance
+                ? "Command the Stormpike Ram Riders to launch the Cavalry Charge!"
+                : "Command the Frostwolf Wolf Riders to launch the Cavalry Charge!";
+            pPlayer->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, text, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+        }
+    }
+
+    pPlayer->SEND_GOSSIP_MENU(pPlayer->GetGossipTextId(pCreature), pCreature->GetObjectGuid());
+    return true;
+}
+
+bool GossipSelect_npc_av_cavalry_commander(Player* pPlayer, Creature* pCreature, uint32 uiSender, uint32 uiAction)
+{
+    if (uiSender == GOSSIP_SENDER_MAIN && uiAction == GOSSIP_ACTION_INFO_DEF + 1)
+    {
+        pPlayer->CLOSE_GOSSIP_MENU();
+        if (BattleGroundAV* av = GetAV(pCreature))
+        {
+            PvpTeamIndex const npcTeam = (pCreature->GetEntry() == BG_AV_NPC_RAM_RIDER_COMMANDER) ? TEAM_INDEX_ALLIANCE : TEAM_INDEX_HORDE;
+            if (GetTeamIndexByTeamId(pPlayer->GetTeam()) == npcTeam)
+                av->StartCavalryCharge(npcTeam);
+        }
+        return true;
+    }
+    return false;
+}
+
+/*######
+## npc_av_quartermaster (12096 Stormpike Quartermaster / 12097 Frostwolf Quartermaster)
+######*/
+
+bool GossipHello_npc_av_quartermaster(Player* pPlayer, Creature* pCreature)
+{
+    if (pCreature->isQuestGiver())
+        pPlayer->PrepareQuestMenu(pCreature->GetObjectGuid());
+
+    if (BattleGroundAV* av = GetAV(pCreature))
+    {
+        bool const isAlliance = (pCreature->GetEntry() == BG_AV_NPC_STORMPIKE_QUARTERMASTER);
+        PvpTeamIndex const npcTeam = isAlliance ? TEAM_INDEX_ALLIANCE : TEAM_INDEX_HORDE;
+        if (av->IsWarMachineEnabled() &&
+            GetTeamIndexByTeamId(pPlayer->GetTeam()) == npcTeam &&
+            av->GetGroundAssaultState(npcTeam) == GA_READY)
+        {
+            char const* text = isAlliance
+                ? "Give me the Stormpike Assault Orders for Field Marshal Teravaine!"
+                : "Give me the Frostwolf Assault Orders for Warmaster Garrick!";
+            pPlayer->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, text, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+        }
+    }
+
+    pPlayer->SEND_GOSSIP_MENU(pPlayer->GetGossipTextId(pCreature), pCreature->GetObjectGuid());
+    return true;
+}
+
+bool GossipSelect_npc_av_quartermaster(Player* pPlayer, Creature* pCreature, uint32 uiSender, uint32 uiAction)
+{
+    if (uiSender == GOSSIP_SENDER_MAIN && uiAction == GOSSIP_ACTION_INFO_DEF + 1)
+    {
+        pPlayer->CLOSE_GOSSIP_MENU();
+        if (BattleGroundAV* av = GetAV(pCreature))
+        {
+            bool const isAlliance = (pCreature->GetEntry() == BG_AV_NPC_STORMPIKE_QUARTERMASTER);
+            PvpTeamIndex const npcTeam = isAlliance ? TEAM_INDEX_ALLIANCE : TEAM_INDEX_HORDE;
+            if (GetTeamIndexByTeamId(pPlayer->GetTeam()) == npcTeam && av->GetGroundAssaultState(npcTeam) == GA_READY)
+            {
+                uint32 const orderSpell = isAlliance ? BG_AV_SPELL_ATTACK_ORDERS_A : BG_AV_SPELL_ATTACK_ORDERS_H;
+                uint32 const orderItem  = isAlliance ? BG_AV_ITEM_ATTACK_ORDERS_A  : BG_AV_ITEM_ATTACK_ORDERS_H;
+                GrantItemViaSpellOrFallback(pPlayer, orderSpell, orderItem);
+                sLog.outBasic("[EpicAV] %s granted Ground Assault Orders %u (spell %u) to %s.",
+                    pCreature->GetName(), orderItem, orderSpell, pPlayer->GetName());
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+/*######
+## npc_av_ground_assault_marshal (13446 Field Marshal Teravaine / 13449 Warmaster Garrick)
+######*/
+
+bool GossipHello_npc_av_ground_assault_marshal(Player* pPlayer, Creature* pCreature)
+{
+    if (pCreature->isQuestGiver())
+        pPlayer->PrepareQuestMenu(pCreature->GetObjectGuid());
+
+    if (BattleGroundAV* av = GetAV(pCreature))
+    {
+        bool const isAlliance = (pCreature->GetEntry() == BG_AV_NPC_FIELD_MARSHAL_TERAVAINE);
+        PvpTeamIndex const npcTeam = isAlliance ? TEAM_INDEX_ALLIANCE : TEAM_INDEX_HORDE;
+        if (av->IsWarMachineEnabled() &&
+            GetTeamIndexByTeamId(pPlayer->GetTeam()) == npcTeam &&
+            av->GetGroundAssaultState(npcTeam) == GA_READY)
+        {
+            char const* text = isAlliance
+                ? "Field Marshal Teravaine, our supplies are ready — launch the Ground Assault!"
+                : "Warmaster Garrick, our supplies are ready — launch the Ground Assault!";
+            pPlayer->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT, text, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+        }
+    }
+
+    pPlayer->SEND_GOSSIP_MENU(pPlayer->GetGossipTextId(pCreature), pCreature->GetObjectGuid());
+    return true;
+}
+
+bool GossipSelect_npc_av_ground_assault_marshal(Player* pPlayer, Creature* pCreature, uint32 uiSender, uint32 uiAction)
+{
+    if (uiSender == GOSSIP_SENDER_MAIN && uiAction == GOSSIP_ACTION_INFO_DEF + 1)
+    {
+        pPlayer->CLOSE_GOSSIP_MENU();
+        if (BattleGroundAV* av = GetAV(pCreature))
+        {
+            PvpTeamIndex const npcTeam = (pCreature->GetEntry() == BG_AV_NPC_FIELD_MARSHAL_TERAVAINE) ? TEAM_INDEX_ALLIANCE : TEAM_INDEX_HORDE;
+            if (GetTeamIndexByTeamId(pPlayer->GetTeam()) == npcTeam)
+                av->StartGroundAssault(npcTeam);
+        }
+        return true;
+    }
+    return false;
+}
+
+/*######
+## go_av_airstrike_beacon (178725/178724/178726 A; 178545/178547/178549 H)
+######*/
+
+bool GOUse_go_av_airstrike_beacon(Player* pPlayer, GameObject* pGo)
+{
+    if (!pPlayer || !pGo)
+        return false;
+
+    BattleGroundAV* av = GetAV(pGo);
+    PvpTeamIndex beaconTeam = TEAM_INDEX_ALLIANCE;
+    uint8 idx = 0;
+    if (!av || !BattleGroundAV::GetBeaconTeamIdxFromGo(pGo->GetEntry(), beaconTeam, idx))
+        return false;
+
+    if (av->OnBeaconDisarmed(beaconTeam, idx, pPlayer))
+        pGo->SetForcedDespawn();
+    return true;
+}
+
+/*######
+## event_av_beacon_plant (Events 7323/7327/7319 A; 7143/7150/7158 H)
+######*/
+
+bool ProcessEventId_event_av_beacon_plant(uint32 uiEventId, Object* pSource, Object* /*pTarget*/, bool bIsStart)
+{
+    if (!bIsStart || !pSource || !pSource->isType(TYPEMASK_WORLDOBJECT))
+        return false;
+
+    BattleGroundAV* av = GetAV(static_cast<WorldObject*>(pSource));
+    PvpTeamIndex team = TEAM_INDEX_ALLIANCE;
+    uint8 idx = 0;
+    if (!av || !BattleGroundAV::GetBeaconTeamIdxFromEvent(uiEventId, team, idx))
+        return false;
+
+    Player* caster = (pSource->GetTypeId() == TYPEID_PLAYER) ? static_cast<Player*>(pSource) : nullptr;
+    return av->OnBeaconPlanted(team, idx, caster);
+}
+
 void AddSC_battleground_av()
 {
+    // Phase 2: Elemental Lords & Summoning Rituals
     Script* pNewScript = new Script;
     pNewScript->Name = "npc_av_elemental_summoner";
     pNewScript->GetAI = &GetNewAIInstance<npc_av_elemental_summonerAI>;
@@ -1405,5 +2689,59 @@ void AddSC_battleground_av()
     pNewScript = new Script;
     pNewScript->Name = "event_av_summon_elemental";
     pNewScript->pProcessEventId = &ProcessEventId_event_av_summon_elemental;
+    pNewScript->RegisterSelf();
+
+    // Phase 3: Wing Commanders, Air Strikes, Cavalry & Ground Assaults
+    pNewScript = new Script;
+    pNewScript->Name = "npc_av_wing_commander";
+    pNewScript->GetAI = &GetNewAIInstance<npc_av_wing_commanderAI>;
+    pNewScript->pGossipHello = &GossipHello_npc_av_wing_commander;
+    pNewScript->pGossipSelect = &GossipSelect_npc_av_wing_commander;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "npc_av_aerial_unit";
+    pNewScript->GetAI = &GetNewAIInstance<npc_av_aerial_unitAI>;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "npc_av_cavalry_commander";
+    pNewScript->GetAI = &GetNewAIInstance<ScriptedAI>;
+    pNewScript->pGossipHello = &GossipHello_npc_av_cavalry_commander;
+    pNewScript->pGossipSelect = &GossipSelect_npc_av_cavalry_commander;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "npc_av_tameable_mount";
+    pNewScript->GetAI = &GetNewAIInstance<npc_av_tameable_mountAI>;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "npc_av_war_assault_unit";
+    pNewScript->GetAI = &GetNewAIInstance<npc_av_war_assault_unitAI>;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "npc_av_quartermaster";
+    pNewScript->GetAI = &GetNewAIInstance<ScriptedAI>;
+    pNewScript->pGossipHello = &GossipHello_npc_av_quartermaster;
+    pNewScript->pGossipSelect = &GossipSelect_npc_av_quartermaster;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "npc_av_ground_assault_marshal";
+    pNewScript->GetAI = &GetNewAIInstance<ScriptedAI>;
+    pNewScript->pGossipHello = &GossipHello_npc_av_ground_assault_marshal;
+    pNewScript->pGossipSelect = &GossipSelect_npc_av_ground_assault_marshal;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "go_av_airstrike_beacon";
+    pNewScript->pGOUse = &GOUse_go_av_airstrike_beacon;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "event_av_beacon_plant";
+    pNewScript->pProcessEventId = &ProcessEventId_event_av_beacon_plant;
     pNewScript->RegisterSelf();
 }

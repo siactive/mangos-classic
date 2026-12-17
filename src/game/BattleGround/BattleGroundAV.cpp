@@ -69,6 +69,138 @@ namespace
         { -360.257f, -299.908f, 9.757f, 0.40f }, // TEAM_INDEX_HORDE (Altar of Summoning 178465 -> Lokholar)
     };
 
+    // Verified Phase 3 Wing Commander prison coordinates (ClassicDB Map 30)
+    static AvElemPos const s_wcPrisonPos[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        {
+            {  -768.86f, -360.93f, 68.63f, 1.50f }, // Alliance 0: Slidore (Tower Point)
+            { -1219.25f, -353.17f, 57.75f, 1.50f }, // Alliance 1: Vipore (Frostwolf Village)
+            { -1303.38f, -267.99f, 91.95f, 4.70f }, // Alliance 2: Ichman (West FW Tower)
+        },
+        {
+            {   210.88f, -357.36f, 56.46f, 3.10f }, // Horde 0: Guse (Icewing Bunker)
+            {   320.49f, -502.65f, 71.23f, 1.50f }, // Horde 1: Jeztor (Stormpike Lumber Mill)
+            {   674.47f, -144.53f, 63.74f, 3.10f }, // Horde 2: Mulverick (DB North Bunker)
+        }
+    };
+
+    // Verified Phase 3 Wing Commander home-base standing coordinates (near Murgot / Regzar)
+    static AvElemPos const s_wcHomePos[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        {
+            {   641.50f,  -54.00f, 42.30f, 3.80f }, // Alliance 0: Slidore
+            {   644.50f,  -49.50f, 42.80f, 3.80f }, // Alliance 1: Vipore
+            {   638.50f,  -49.00f, 42.60f, 3.80f }, // Alliance 2: Ichman
+        },
+        {
+            { -1244.00f, -323.00f, 61.50f, 0.80f }, // Horde 0: Guse
+            { -1247.50f, -320.00f, 62.00f, 0.80f }, // Horde 1: Jeztor
+            { -1242.00f, -327.00f, 60.80f, 0.80f }, // Horde 2: Mulverick
+        }
+    };
+
+    // Verified Phase 3 Spell Focus GO positions (100% verified BattleBotPath walkable Field of Strife / Snowfall points)
+    static AvElemPos const s_beaconFocusPos[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        {
+            { -244.919f, -272.520f,  6.668f, 0.0f }, // Alliance 0: Slidore (178728, focus 1184)
+            { -273.738f, -342.925f,  6.669f, 0.0f }, // Alliance 1: Vipore (178727, focus 1185)
+            { -205.464f, -114.337f, 78.617f, 0.0f }, // Alliance 2: Ichman (178729, focus 1183, Snowfall)
+        },
+        {
+            { -294.669f, -283.616f,  6.668f, 0.0f }, // Horde 0: Guse (178546, focus 1143)
+            { -307.056f, -315.782f,  6.668f, 0.0f }, // Horde 1: Jeztor (178548, focus 1144)
+            { -196.784f, -127.119f, 78.107f, 0.0f }, // Horde 2: Mulverick (178550, focus 1145, Snowfall)
+        }
+    };
+
+    // Aerial launch home coordinates (elevated +13y above home base)
+    static AvElemPos const s_aerialLaunchPos[PVP_TEAM_COUNT] =
+    {
+        {   645.00f,  -50.00f, 56.00f, 3.14f }, // Alliance Gryphon launch (Dun Baldar)
+        { -1250.00f, -320.00f, 75.00f, 0.00f }, // Horde War Rider launch (Frostwolf Keep)
+    };
+
+    // Cavalry Commander / Stables & Corral coordinates
+    static AvElemPos const s_cavalryLaunchPos[PVP_TEAM_COUNT] =
+    {
+        {   600.03f,   -2.92f, 42.08f, 4.70f }, // Alliance Ram Rider Commander (13577)
+        { -1248.79f, -636.02f, 52.63f, 1.50f }, // Horde Wolf Rider Commander (13441)
+    };
+
+    static AvElemPos const s_stableMasterPos[PVP_TEAM_COUNT] =
+    {
+        {   610.24f,  -21.85f, 43.27f, 3.10f }, // Alliance Stormpike Stable Master (13617)
+        { -1244.96f, -638.00f, 52.64f, 1.50f }, // Horde Frostwolf Stable Master (13616)
+    };
+
+    // Ground Assault Marshal spawn anchors (Teravaine / Garrick)
+    static AvElemPos const s_gaLaunchPos[PVP_TEAM_COUNT] =
+    {
+        { -256.50f, -415.49f, 17.63f, 3.20f }, // Alliance Field Marshal Teravaine (13446)
+        { -499.53f, -204.61f, 57.45f, 0.40f }, // Horde Warmaster Garrick (13449)
+    };
+
+    static uint32 const s_wcNpcEntry[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        { BG_AV_NPC_WC_SLIDORE, BG_AV_NPC_WC_VIPORE, BG_AV_NPC_WC_ICHMAN },
+        { BG_AV_NPC_WC_GUSE,    BG_AV_NPC_WC_JEZTOR, BG_AV_NPC_WC_MULVERICK },
+    };
+
+    static uint32 const s_wcTriggerEntry[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        { BG_AV_NPC_TRIGGER_SLIDORE, BG_AV_NPC_TRIGGER_VIPORE, BG_AV_NPC_TRIGGER_ICHMAN },
+        { BG_AV_NPC_TRIGGER_GUSE,    BG_AV_NPC_TRIGGER_JEZTOR, BG_AV_NPC_TRIGGER_MULVERICK },
+    };
+
+    static uint32 const s_wcFocusGoEntry[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        { BG_AV_GO_FOCUS_SLIDORE, BG_AV_GO_FOCUS_VIPORE, BG_AV_GO_FOCUS_ICHMAN },
+        { BG_AV_GO_FOCUS_GUSE,    BG_AV_GO_FOCUS_JEZTOR, BG_AV_GO_FOCUS_MULVERICK },
+    };
+
+    static uint32 const s_wcBeaconGoEntry[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        { BG_AV_GO_BEACON_SLIDORE, BG_AV_GO_BEACON_VIPORE, BG_AV_GO_BEACON_ICHMAN },
+        { BG_AV_GO_BEACON_GUSE,    BG_AV_GO_BEACON_JEZTOR, BG_AV_GO_BEACON_MULVERICK },
+    };
+
+    static uint32 const s_wcBeaconItemId[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        { BG_AV_ITEM_BEACON_SLIDORE, BG_AV_ITEM_BEACON_VIPORE, BG_AV_ITEM_BEACON_ICHMAN },
+        { BG_AV_ITEM_BEACON_GUSE,    BG_AV_ITEM_BEACON_JEZTOR, BG_AV_ITEM_BEACON_MULVERICK },
+    };
+
+    static uint32 const s_wcConjureSpellId[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        { BG_AV_SPELL_CONJURE_BEACON_SLIDORE, BG_AV_SPELL_CONJURE_BEACON_VIPORE, BG_AV_SPELL_CONJURE_BEACON_ICHMAN },
+        { BG_AV_SPELL_CONJURE_BEACON_GUSE,    BG_AV_SPELL_CONJURE_BEACON_JEZTOR, BG_AV_SPELL_CONJURE_BEACON_MULVERICK },
+    };
+
+    static uint32 const s_wcAerialEntry[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        { BG_AV_NPC_GRYPHON_SLIDORE, BG_AV_NPC_GRYPHON_VIPORE, BG_AV_NPC_GRYPHON_ICHMAN },
+        { BG_AV_NPC_WAR_RIDER_GUSE,  BG_AV_NPC_WAR_RIDER_JEZTOR, BG_AV_NPC_WAR_RIDER_MULVERICK },
+    };
+
+    static int32 const s_wcReadyBct[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        { BCT_WC_READY_SLIDORE, BCT_WC_READY_VIPORE, BCT_WC_READY_ICHMAN },
+        { BCT_WC_READY_HORDE,   BCT_WC_READY_HORDE,  BCT_WC_READY_HORDE },
+    };
+
+    static int32 const s_wcLaunchBct[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        { BCT_WC_LAUNCH_SLIDORE, BCT_WC_LAUNCH_VIPORE, BCT_WC_LAUNCH_SLIDORE },
+        { BCT_WC_LAUNCH_JEZTOR,  BCT_WC_LAUNCH_JEZTOR, BCT_WC_LAUNCH_MULVERICK },
+    };
+
+    static char const* s_wcNames[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
+    {
+        { "Slidore", "Vipore", "Ichman" },
+        { "Guse",    "Jeztor", "Mulverick" },
+    };
+
     static float ResolveAvGroundZ(Map const* map, float x, float y, float fallbackZ)
     {
         if (!map)
@@ -104,7 +236,8 @@ BattleGroundAV::BattleGroundAV()
       m_cfgSwellOfSoulsMode(1),
       m_cfgMinMatchTimeBeforeRushSec(0),
       m_captainBuffTimer(0),
-      m_elemPosSyncTimer(BG_AV_ELEM_POS_SYNC_INTERVAL)
+      m_elemPosSyncTimer(BG_AV_ELEM_POS_SYNC_INTERVAL),
+      m_spellFocusSpawned(false)
 {
     m_startMessageIds[BG_STARTING_EVENT_FIRST]  = 0;
     m_startMessageIds[BG_STARTING_EVENT_SECOND] = LANG_BG_AV_START_ONE_MINUTE;
@@ -139,7 +272,21 @@ BattleGroundAV::BattleGroundAV()
         m_elemBossPos[i][1] = s_elemRitualPos[i].y;
         m_elemBossPos[i][2] = s_elemRitualPos[i].z;
         m_cavalryState[i] = CAV_COLLECTING;
+        m_cavalryAutoStartTimer[i] = 0;
+        m_cavalryWaveTimer[i] = 0;
+        m_cavalryCooldownTimer[i] = 0;
+        m_stabledMountCount[i] = 0;
+        m_cavalryPos[i][0] = s_cavalryLaunchPos[i].x;
+        m_cavalryPos[i][1] = s_cavalryLaunchPos[i].y;
+        m_cavalryPos[i][2] = s_cavalryLaunchPos[i].z;
+
         m_groundAssaultState[i] = GA_COLLECTING;
+        m_gaAutoStartTimer[i] = 0;
+        m_gaWaveTimer[i] = 0;
+        m_gaCooldownTimer[i] = 0;
+        m_groundAssaultPos[i][0] = s_gaLaunchPos[i].x;
+        m_groundAssaultPos[i][1] = s_gaLaunchPos[i].y;
+        m_groundAssaultPos[i][2] = s_gaLaunchPos[i].z;
 
         for (uint8 a = 0; a < BG_AV_MAX_ELEM_ACOLYTES; ++a)
             m_elemAcolyteDbGuids[i][a] = 0;
@@ -148,6 +295,17 @@ BattleGroundAV::BattleGroundAV()
         {
             m_fleetQuotaReached[i][w] = false;
             m_wingCmdrState[i][w] = WC_CAPTIVE;
+            m_wingCmdrDbGuid[i][w] = 0;
+            m_wingCmdrEscortTimer[i][w] = 0;
+            m_wingCmdrRespawnTimer[i][w] = 0;
+            m_wingCmdrRespawnAtHome[i][w] = false;
+            m_wingCmdrBeaconTimer[i][w] = 0;
+            m_wingCmdrPos[i][w][0] = s_wcPrisonPos[i][w].x;
+            m_wingCmdrPos[i][w][1] = s_wcPrisonPos[i][w].y;
+            m_wingCmdrPos[i][w][2] = s_wcPrisonPos[i][w].z;
+            m_activeBeaconPos[i][w][0] = s_beaconFocusPos[i][w].x;
+            m_activeBeaconPos[i][w][1] = s_beaconFocusPos[i][w].y;
+            m_activeBeaconPos[i][w][2] = s_beaconFocusPos[i][w].z;
         }
     }
 
@@ -310,6 +468,32 @@ void BattleGroundAV::HandleKillUnit(Creature* creature, Player* killer)
         case BG_AV_NPC_LOKHOLAR_ICE_LORD:
             OnElementalBossDied(TEAM_INDEX_HORDE);
             break;
+        case BG_AV_NPC_WC_SLIDORE:
+        case BG_AV_NPC_WC_VIPORE:
+        case BG_AV_NPC_WC_ICHMAN:
+        case BG_AV_NPC_WC_GUSE:
+        case BG_AV_NPC_WC_JEZTOR:
+        case BG_AV_NPC_WC_MULVERICK:
+        {
+            PvpTeamIndex wcTeam = TEAM_INDEX_ALLIANCE;
+            uint8 wcIdx = 0;
+            if (GetWingCommanderTeamIdx(creature->GetEntry(), wcTeam, wcIdx))
+                OnWingCommanderDied(wcTeam, wcIdx);
+            break;
+        }
+        case BG_AV_NPC_GRYPHON_SLIDORE:
+        case BG_AV_NPC_GRYPHON_VIPORE:
+        case BG_AV_NPC_GRYPHON_ICHMAN:
+        case BG_AV_NPC_WAR_RIDER_GUSE:
+        case BG_AV_NPC_WAR_RIDER_JEZTOR:
+        case BG_AV_NPC_WAR_RIDER_MULVERICK:
+        {
+            PvpTeamIndex airTeam = TEAM_INDEX_ALLIANCE;
+            uint8 airIdx = 0;
+            if (GetAerialTeamIdx(creature->GetEntry(), airTeam, airIdx))
+                OnAerialUnitDied(airTeam, airIdx);
+            break;
+        }
         default:
         {
             if (killer && (m_cfgWarMachine || m_cfgClassicMode >= 1) && IsLieutenantOrCommander(creature->GetEntry()))
@@ -362,6 +546,12 @@ void BattleGroundAV::HandleCreatureCreate(Creature* creature)
         case BG_AV_NPC_TASKMASTER_SNIVVLE:
         case BG_AV_NPC_FIELD_MARSHAL_TERAVAINE:
         case BG_AV_NPC_WARMASTER_GARRICK:
+        case BG_AV_NPC_RAM_RIDER_COMMANDER:
+        case BG_AV_NPC_WOLF_RIDER_COMMANDER:
+        case BG_AV_NPC_STORMPIKE_STABLE_MASTER:
+        case BG_AV_NPC_FROSTWOLF_STABLE_MASTER:
+        case BG_AV_NPC_STORMPIKE_QUARTERMASTER:
+        case BG_AV_NPC_FROSTWOLF_QUARTERMASTER:
             m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
             break;
         case BG_AV_NPC_ARCH_DRUID_RENFERAL:
@@ -412,26 +602,38 @@ void BattleGroundAV::HandleCreatureCreate(Creature* creature)
         case BG_AV_NPC_WC_SLIDORE:
             m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
             m_wingCmdrGuid[TEAM_INDEX_ALLIANCE][0] = creature->GetObjectGuid();
+            if (creature->GetDbGuid())
+                m_wingCmdrDbGuid[TEAM_INDEX_ALLIANCE][0] = creature->GetDbGuid();
             break;
         case BG_AV_NPC_WC_VIPORE:
             m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
             m_wingCmdrGuid[TEAM_INDEX_ALLIANCE][1] = creature->GetObjectGuid();
+            if (creature->GetDbGuid())
+                m_wingCmdrDbGuid[TEAM_INDEX_ALLIANCE][1] = creature->GetDbGuid();
             break;
         case BG_AV_NPC_WC_ICHMAN:
             m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
             m_wingCmdrGuid[TEAM_INDEX_ALLIANCE][2] = creature->GetObjectGuid();
+            if (creature->GetDbGuid())
+                m_wingCmdrDbGuid[TEAM_INDEX_ALLIANCE][2] = creature->GetDbGuid();
             break;
         case BG_AV_NPC_WC_GUSE:
             m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
             m_wingCmdrGuid[TEAM_INDEX_HORDE][0] = creature->GetObjectGuid();
+            if (creature->GetDbGuid())
+                m_wingCmdrDbGuid[TEAM_INDEX_HORDE][0] = creature->GetDbGuid();
             break;
         case BG_AV_NPC_WC_JEZTOR:
             m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
             m_wingCmdrGuid[TEAM_INDEX_HORDE][1] = creature->GetObjectGuid();
+            if (creature->GetDbGuid())
+                m_wingCmdrDbGuid[TEAM_INDEX_HORDE][1] = creature->GetDbGuid();
             break;
         case BG_AV_NPC_WC_MULVERICK:
             m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
             m_wingCmdrGuid[TEAM_INDEX_HORDE][2] = creature->GetObjectGuid();
+            if (creature->GetDbGuid())
+                m_wingCmdrDbGuid[TEAM_INDEX_HORDE][2] = creature->GetDbGuid();
             break;
         case BG_AV_NPC_KORRAK_THE_BLOODRAGER:
             m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
@@ -528,9 +730,19 @@ void BattleGroundAV::HandleQuestComplete(uint32 questid, Player* player)
             {
                 m_fleetQuotaReached[teamIdx][0] = true;
                 if (m_cfgWarMachine && m_wingCmdrState[teamIdx][0] == WC_AT_BASE)
+                {
                     m_wingCmdrState[teamIdx][0] = WC_AIRSTRIKE_READY;
-                sLog.outBasic("BattleGroundAV: %s reached Wing Commander 0 (Slidore/Guse) fleet quota (%u/%u).",
-                    teamName, m_teamQuestStatus[teamIdx][1], quota);
+                    if (Creature* wc = GetBgMap() ? GetBgMap()->GetCreature(m_wingCmdrGuid[teamIdx][0]) : nullptr)
+                        SendBcdToAll(s_wcReadyBct[teamIdx][0], CHAT_MSG_MONSTER_YELL, wc);
+                    PlaySoundToAll(teamIdx == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+                    sLog.outBasic("[EpicAV] %s Wing Commander %s (idx 0): WC_AT_BASE -> WC_AIRSTRIKE_READY (%u/%u).",
+                        teamName, s_wcNames[teamIdx][0], m_teamQuestStatus[teamIdx][1], quota);
+                }
+                else
+                {
+                    sLog.outBasic("BattleGroundAV: %s reached Wing Commander 0 (Slidore/Guse) fleet quota (%u/%u).",
+                        teamName, m_teamQuestStatus[teamIdx][1], quota);
+                }
             }
             break;
         }
@@ -545,9 +757,19 @@ void BattleGroundAV::HandleQuestComplete(uint32 questid, Player* player)
             {
                 m_fleetQuotaReached[teamIdx][1] = true;
                 if (m_cfgWarMachine && m_wingCmdrState[teamIdx][1] == WC_AT_BASE)
+                {
                     m_wingCmdrState[teamIdx][1] = WC_AIRSTRIKE_READY;
-                sLog.outBasic("BattleGroundAV: %s reached Wing Commander 1 (Vipore/Jeztor) fleet quota (%u/%u).",
-                    teamName, m_teamQuestStatus[teamIdx][2], quota);
+                    if (Creature* wc = GetBgMap() ? GetBgMap()->GetCreature(m_wingCmdrGuid[teamIdx][1]) : nullptr)
+                        SendBcdToAll(s_wcReadyBct[teamIdx][1], CHAT_MSG_MONSTER_YELL, wc);
+                    PlaySoundToAll(teamIdx == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+                    sLog.outBasic("[EpicAV] %s Wing Commander %s (idx 1): WC_AT_BASE -> WC_AIRSTRIKE_READY (%u/%u).",
+                        teamName, s_wcNames[teamIdx][1], m_teamQuestStatus[teamIdx][2], quota);
+                }
+                else
+                {
+                    sLog.outBasic("BattleGroundAV: %s reached Wing Commander 1 (Vipore/Jeztor) fleet quota (%u/%u).",
+                        teamName, m_teamQuestStatus[teamIdx][2], quota);
+                }
             }
             break;
         }
@@ -562,9 +784,19 @@ void BattleGroundAV::HandleQuestComplete(uint32 questid, Player* player)
             {
                 m_fleetQuotaReached[teamIdx][2] = true;
                 if (m_cfgWarMachine && m_wingCmdrState[teamIdx][2] == WC_AT_BASE)
+                {
                     m_wingCmdrState[teamIdx][2] = WC_AIRSTRIKE_READY;
-                sLog.outBasic("BattleGroundAV: %s reached Wing Commander 2 (Ichman/Mulverick) fleet quota (%u/%u).",
-                    teamName, m_teamQuestStatus[teamIdx][3], quota);
+                    if (Creature* wc = GetBgMap() ? GetBgMap()->GetCreature(m_wingCmdrGuid[teamIdx][2]) : nullptr)
+                        SendBcdToAll(s_wcReadyBct[teamIdx][2], CHAT_MSG_MONSTER_YELL, wc);
+                    PlaySoundToAll(teamIdx == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+                    sLog.outBasic("[EpicAV] %s Wing Commander %s (idx 2): WC_AT_BASE -> WC_AIRSTRIKE_READY (%u/%u).",
+                        teamName, s_wcNames[teamIdx][2], m_teamQuestStatus[teamIdx][3], quota);
+                }
+                else
+                {
+                    sLog.outBasic("BattleGroundAV: %s reached Wing Commander 2 (Ichman/Mulverick) fleet quota (%u/%u).",
+                        teamName, m_teamQuestStatus[teamIdx][3], quota);
+                }
             }
             break;
         }
@@ -625,10 +857,26 @@ void BattleGroundAV::HandleQuestComplete(uint32 questid, Player* player)
             {
                 m_groundAssaultQuotaReached[teamIdx] = true;
                 if (m_cfgWarMachine && m_groundAssaultState[teamIdx] == GA_COLLECTING)
+                {
                     m_groundAssaultState[teamIdx] = GA_READY;
-                sLog.outBasic("BattleGroundAV: %s reached Ground Assault supply quota (home %u/%u, enemy %u/%u) -> GA_READY.",
-                    teamName, m_teamQuestStatus[teamIdx][5], homeQuota, m_teamQuestStatus[teamIdx][6], enemyQuota);
+                    m_gaAutoStartTimer[teamIdx] = BG_AV_GA_AUTO_LAUNCH_TIMER;
+                    PlaySoundToAll(teamIdx == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+                    sLog.outBasic("[EpicAV] %s Ground Assault state: GA_COLLECTING -> GA_READY (home %u/%u, enemy %u/%u, auto-launch in 90s).",
+                        teamName, m_teamQuestStatus[teamIdx][5], homeQuota, m_teamQuestStatus[teamIdx][6], enemyQuota);
+                }
+                else
+                {
+                    sLog.outBasic("BattleGroundAV: %s reached Ground Assault supply quota (home %u/%u, enemy %u/%u) -> GA_READY.",
+                        teamName, m_teamQuestStatus[teamIdx][5], homeQuota, m_teamQuestStatus[teamIdx][6], enemyQuota);
+                }
             }
+            break;
+        }
+        case BG_AV_QUEST_BEGIN_ATTACK_A:
+        case BG_AV_QUEST_LAUNCH_ATTACK_H:
+        {
+            if (m_cfgWarMachine && m_groundAssaultState[teamIdx] == GA_READY)
+                StartGroundAssault(teamIdx);
             break;
         }
         case BG_AV_QUEST_RAM_RIDING:
@@ -653,9 +901,21 @@ void BattleGroundAV::HandleQuestComplete(uint32 questid, Player* player)
             {
                 m_cavalryQuotaReached[teamIdx] = true;
                 if (m_cfgWarMachine && m_cavalryState[teamIdx] == CAV_COLLECTING)
+                {
                     m_cavalryState[teamIdx] = CAV_READY;
-                sLog.outBasic("BattleGroundAV: %s reached Cavalry Charge quota (hides %u/%u, mounts %u/%u) -> CAV_READY.",
-                    teamName, m_teamQuestStatus[teamIdx][7], quota, m_teamQuestStatus[teamIdx][8], quota);
+                    m_cavalryAutoStartTimer[teamIdx] = BG_AV_CAV_AUTO_LAUNCH_TIMER;
+                    Creature* cmdr = GetSingleCreatureFromStorage(teamIdx == TEAM_INDEX_ALLIANCE ? BG_AV_NPC_RAM_RIDER_COMMANDER : BG_AV_NPC_WOLF_RIDER_COMMANDER, true);
+                    if (cmdr && cmdr->IsAlive())
+                        SendBcdToAll(teamIdx == TEAM_INDEX_ALLIANCE ? BCT_CAV_READY_ALLIANCE : BCT_CAV_READY_HORDE, CHAT_MSG_MONSTER_YELL, cmdr);
+                    PlaySoundToAll(teamIdx == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+                    sLog.outBasic("[EpicAV] %s Cavalry state: CAV_COLLECTING -> CAV_READY (hides %u/%u, mounts %u/%u, auto-launch in 90s).",
+                        teamName, m_teamQuestStatus[teamIdx][7], quota, m_teamQuestStatus[teamIdx][8], quota);
+                }
+                else
+                {
+                    sLog.outBasic("BattleGroundAV: %s reached Cavalry Charge quota (hides %u/%u, mounts %u/%u) -> CAV_READY.",
+                        teamName, m_teamQuestStatus[teamIdx][7], quota, m_teamQuestStatus[teamIdx][8], quota);
+                }
             }
             break;
         }
@@ -804,7 +1064,10 @@ void BattleGroundAV::Update(uint32 diff)
     }
 
     if (m_cfgWarMachine)
+    {
         UpdateElementalState(diff);
+        UpdateWarMachineState(diff);
+    }
 }
 
 void BattleGroundAV::StartingEventOpenDoors()
@@ -816,7 +1079,10 @@ void BattleGroundAV::StartingEventOpenDoors()
     }
 
     if (m_cfgWarMachine)
+    {
         m_captainBuffTimer = BG_AV_CAPTAIN_BUFF_FIRST_TIMER;
+        SpawnBeaconSpellFocuses();
+    }
 
     OpenDoorEvent(BG_EVENT_DOOR);
 }
@@ -1323,6 +1589,7 @@ void BattleGroundAV::Reset()
 
     m_captainBuffTimer = 0;
     m_elemPosSyncTimer = BG_AV_ELEM_POS_SYNC_INTERVAL;
+    m_spellFocusSpawned = false;
     m_korrakGuid.Clear();
 
     // set the reputation and honor variables:
@@ -1399,14 +1666,47 @@ void BattleGroundAV::Reset()
         m_elemBossPos[i][1] = s_elemRitualPos[i].y;
         m_elemBossPos[i][2] = s_elemRitualPos[i].z;
         m_cavalryState[i] = CAV_COLLECTING;
+        m_cavalryAutoStartTimer[i] = 0;
+        m_cavalryWaveTimer[i] = 0;
+        m_cavalryCooldownTimer[i] = 0;
+        m_stabledMountCount[i] = 0;
+        for (uint8 s = 0; s < BG_AV_MAX_STABLED_VISUALS; ++s)
+            m_stabledMountGuids[i][s].Clear();
+        for (uint8 c = 0; c < BG_AV_MAX_CAVALRY_UNITS; ++c)
+            m_cavalryUnitGuids[i][c].Clear();
+        m_cavalryPos[i][0] = s_cavalryLaunchPos[i].x;
+        m_cavalryPos[i][1] = s_cavalryLaunchPos[i].y;
+        m_cavalryPos[i][2] = s_cavalryLaunchPos[i].z;
+
         m_groundAssaultState[i] = GA_COLLECTING;
+        m_gaAutoStartTimer[i] = 0;
+        m_gaWaveTimer[i] = 0;
+        m_gaCooldownTimer[i] = 0;
+        for (uint8 g = 0; g < BG_AV_MAX_GROUND_ASSAULT_UNITS; ++g)
+            m_gaUnitGuids[i][g].Clear();
+        m_groundAssaultPos[i][0] = s_gaLaunchPos[i].x;
+        m_groundAssaultPos[i][1] = s_gaLaunchPos[i].y;
+        m_groundAssaultPos[i][2] = s_gaLaunchPos[i].z;
 
         for (uint8 w = 0; w < BG_AV_MAX_WING_COMMANDERS; ++w)
         {
             m_fleetQuotaReached[i][w] = false;
             m_wingCmdrState[i][w] = WC_CAPTIVE;
             m_wingCmdrGuid[i][w].Clear();
+            m_wingCmdrDbGuid[i][w] = 0;
             m_activeBeaconGuid[i][w].Clear();
+            m_aerialUnitGuid[i][w].Clear();
+            m_beaconFocusGuid[i][w].Clear();
+            m_wingCmdrEscortTimer[i][w] = 0;
+            m_wingCmdrRespawnTimer[i][w] = 0;
+            m_wingCmdrRespawnAtHome[i][w] = false;
+            m_wingCmdrBeaconTimer[i][w] = 0;
+            m_wingCmdrPos[i][w][0] = s_wcPrisonPos[i][w].x;
+            m_wingCmdrPos[i][w][1] = s_wcPrisonPos[i][w].y;
+            m_wingCmdrPos[i][w][2] = s_wcPrisonPos[i][w].z;
+            m_activeBeaconPos[i][w][0] = s_beaconFocusPos[i][w].x;
+            m_activeBeaconPos[i][w][1] = s_beaconFocusPos[i][w].y;
+            m_activeBeaconPos[i][w][2] = s_beaconFocusPos[i][w].z;
         }
     }
 
@@ -1495,11 +1795,11 @@ bool BattleGroundAV::IsConditionFulfilled(Player const* source, uint32 condition
         case AV_COND_COLDTOOTH_MINE_OWNER:
             return CanPlayerDoMineQuest(BG_AV_GO_COLDTOOTH_SUPPLIES, source->GetTeam());
         case AV_COND_WC0_AT_BASE_COLLECT:
-            return m_wingCmdrState[teamIdx][0] == WC_AT_BASE && m_teamQuestStatus[teamIdx][1] < ScaledQuota(120);
+            return !m_cfgWarMachine || (m_wingCmdrState[teamIdx][0] == WC_AT_BASE && m_teamQuestStatus[teamIdx][1] < ScaledQuota(120));
         case AV_COND_WC1_AT_BASE_COLLECT:
-            return m_wingCmdrState[teamIdx][1] == WC_AT_BASE && m_teamQuestStatus[teamIdx][2] < ScaledQuota(60);
+            return !m_cfgWarMachine || (m_wingCmdrState[teamIdx][1] == WC_AT_BASE && m_teamQuestStatus[teamIdx][2] < ScaledQuota(60));
         case AV_COND_WC2_AT_BASE_COLLECT:
-            return m_wingCmdrState[teamIdx][2] == WC_AT_BASE && m_teamQuestStatus[teamIdx][3] < ScaledQuota(30);
+            return !m_cfgWarMachine || (m_wingCmdrState[teamIdx][2] == WC_AT_BASE && m_teamQuestStatus[teamIdx][3] < ScaledQuota(30));
         case AV_COND_WC0_BEACON_READY:
             return m_wingCmdrState[teamIdx][0] == WC_AIRSTRIKE_READY;
         case AV_COND_WC1_BEACON_READY:
@@ -2158,9 +2458,1032 @@ void BattleGroundAV::UpdateElementalState(uint32 diff)
     {
         m_elemPosSyncTimer = BG_AV_ELEM_POS_SYNC_INTERVAL;
         SyncElementalPositions();
+        SyncWarMachinePositions();
     }
     else
         m_elemPosSyncTimer -= diff;
+}
+
+bool BattleGroundAV::GetWingCommanderTeamIdx(uint32 npcEntry, PvpTeamIndex& team, uint8& idx)
+{
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+        for (uint8 w = 0; w < BG_AV_MAX_WING_COMMANDERS; ++w)
+            if (s_wcNpcEntry[t][w] == npcEntry)
+            {
+                team = PvpTeamIndex(t);
+                idx = w;
+                return true;
+            }
+    return false;
+}
+
+bool BattleGroundAV::GetBeaconTeamIdxFromGo(uint32 goEntry, PvpTeamIndex& team, uint8& idx)
+{
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+        for (uint8 w = 0; w < BG_AV_MAX_WING_COMMANDERS; ++w)
+            if (s_wcBeaconGoEntry[t][w] == goEntry)
+            {
+                team = PvpTeamIndex(t);
+                idx = w;
+                return true;
+            }
+    return false;
+}
+
+bool BattleGroundAV::GetBeaconTeamIdxFromEvent(uint32 eventId, PvpTeamIndex& team, uint8& idx)
+{
+    switch (eventId)
+    {
+        case BG_AV_EVENT_BEACON_SLIDORE:   team = TEAM_INDEX_ALLIANCE; idx = 0; return true;
+        case BG_AV_EVENT_BEACON_VIPORE:    team = TEAM_INDEX_ALLIANCE; idx = 1; return true;
+        case BG_AV_EVENT_BEACON_ICHMAN:    team = TEAM_INDEX_ALLIANCE; idx = 2; return true;
+        case BG_AV_EVENT_BEACON_GUSE:      team = TEAM_INDEX_HORDE;    idx = 0; return true;
+        case BG_AV_EVENT_BEACON_JEZTOR:    team = TEAM_INDEX_HORDE;    idx = 1; return true;
+        case BG_AV_EVENT_BEACON_MULVERICK: team = TEAM_INDEX_HORDE;    idx = 2; return true;
+        default: return false;
+    }
+}
+
+bool BattleGroundAV::GetAerialTeamIdx(uint32 npcEntry, PvpTeamIndex& team, uint8& idx)
+{
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+        for (uint8 w = 0; w < BG_AV_MAX_WING_COMMANDERS; ++w)
+            if (s_wcAerialEntry[t][w] == npcEntry)
+            {
+                team = PvpTeamIndex(t);
+                idx = w;
+                return true;
+            }
+    return false;
+}
+
+bool BattleGroundAV::CanPlayerDisarmBeacon(uint32 gameobjectEntry, Team team) const
+{
+    PvpTeamIndex beaconTeam = TEAM_INDEX_ALLIANCE;
+    uint8 idx = 0;
+    if (!GetBeaconTeamIdxFromGo(gameobjectEntry, beaconTeam, idx))
+        return true; // not an AV air strike beacon GO
+
+    PvpTeamIndex const playerTeam = GetTeamIndexByTeamId(team);
+    if (playerTeam >= PVP_TEAM_COUNT)
+        return false;
+
+    return playerTeam != beaconTeam && m_wingCmdrState[beaconTeam][idx] == WC_BEACON_ARMING;
+}
+
+uint32 BattleGroundAV::GetBeaconItemId(PvpTeamIndex team, uint8 idx) const
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS)
+        return 0;
+    return s_wcBeaconItemId[team][idx];
+}
+
+uint32 BattleGroundAV::GetBeaconConjureSpellId(PvpTeamIndex team, uint8 idx) const
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS)
+        return 0;
+    return s_wcConjureSpellId[team][idx];
+}
+
+void BattleGroundAV::GetWingCommanderPos(PvpTeamIndex team, uint8 idx, float& x, float& y, float& z) const
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS)
+    {
+        x = y = z = 0.0f;
+        return;
+    }
+    x = m_wingCmdrPos[team][idx][0];
+    y = m_wingCmdrPos[team][idx][1];
+    z = m_wingCmdrPos[team][idx][2];
+}
+
+void BattleGroundAV::GetBeaconFocusPos(PvpTeamIndex team, uint8 idx, float& x, float& y, float& z) const
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS)
+    {
+        x = y = z = 0.0f;
+        return;
+    }
+    x = s_beaconFocusPos[team][idx].x;
+    y = s_beaconFocusPos[team][idx].y;
+    z = s_beaconFocusPos[team][idx].z;
+}
+
+void BattleGroundAV::GetActiveBeaconPos(PvpTeamIndex team, uint8 idx, float& x, float& y, float& z) const
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS)
+    {
+        x = y = z = 0.0f;
+        return;
+    }
+    x = m_activeBeaconPos[team][idx][0];
+    y = m_activeBeaconPos[team][idx][1];
+    z = m_activeBeaconPos[team][idx][2];
+}
+
+void BattleGroundAV::GetCavalryPos(PvpTeamIndex team, float& x, float& y, float& z) const
+{
+    if (team >= PVP_TEAM_COUNT)
+    {
+        x = y = z = 0.0f;
+        return;
+    }
+    x = m_cavalryPos[team][0];
+    y = m_cavalryPos[team][1];
+    z = m_cavalryPos[team][2];
+}
+
+void BattleGroundAV::GetGroundAssaultPos(PvpTeamIndex team, float& x, float& y, float& z) const
+{
+    if (team >= PVP_TEAM_COUNT)
+    {
+        x = y = z = 0.0f;
+        return;
+    }
+    x = m_groundAssaultPos[team][0];
+    y = m_groundAssaultPos[team][1];
+    z = m_groundAssaultPos[team][2];
+}
+
+void BattleGroundAV::SpawnBeaconSpellFocuses()
+{
+    if (m_spellFocusSpawned || !m_cfgWarMachine)
+        return;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    m_spellFocusSpawned = true;
+    uint32 spawned = 0;
+
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+    {
+        for (uint8 w = 0; w < BG_AV_MAX_WING_COMMANDERS; ++w)
+        {
+            AvElemPos const& pos = s_beaconFocusPos[t][w];
+            map->LoadGrid(pos.x, pos.y);
+            float const z = ResolveAvGroundZ(map, pos.x, pos.y, pos.z);
+            uint32 const goEntry = s_wcFocusGoEntry[t][w];
+
+            GameObject* focusGo = new GameObject;
+            uint32 const lowGuid = map->GenerateLocalLowGuid(HIGHGUID_GAMEOBJECT, goEntry);
+            if (!focusGo->Create(0, lowGuid, goEntry, map, pos.x, pos.y, z, pos.o))
+            {
+                delete focusGo;
+                sLog.outError("[EpicAV] SpawnBeaconSpellFocuses: failed to create Spell Focus GO %u.", goEntry);
+                continue;
+            }
+
+            focusGo->SetRespawnTime(0);
+            focusGo->SetLootState(GO_READY);
+            focusGo->SetActiveObjectState(true);
+            map->Add(focusGo);
+            focusGo->AIM_Initialize();
+
+            m_beaconFocusGuid[t][w] = focusGo->GetObjectGuid();
+            ++spawned;
+        }
+    }
+
+    sLog.outBasic("[EpicAV] Spawned %u/6 Air Strike Beacon Spell Focus GOs across Field of Strife & Snowfall.", spawned);
+}
+
+void BattleGroundAV::DespawnActiveBeacon(PvpTeamIndex team, uint8 idx)
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS || m_activeBeaconGuid[team][idx].IsEmpty())
+        return;
+
+    if (Map* map = GetBgMap())
+    {
+        if (GameObject* go = map->GetGameObject(m_activeBeaconGuid[team][idx]))
+        {
+            go->SetActiveObjectState(false);
+            go->SetForcedDespawn();
+            go->SetRespawnTime(0);
+            go->SetLootState(GO_JUST_DEACTIVATED);
+        }
+    }
+    m_activeBeaconGuid[team][idx].Clear();
+}
+
+void BattleGroundAV::RespawnWingCommander(PvpTeamIndex team, uint8 idx, bool atHome)
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS)
+        return;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    AvElemPos const& target = atHome ? s_wcHomePos[team][idx] : s_wcPrisonPos[team][idx];
+    map->LoadGrid(target.x, target.y);
+    float const z = ResolveAvGroundZ(map, target.x, target.y, target.z);
+
+    Creature* wc = map->GetCreature(m_wingCmdrGuid[team][idx]);
+    if (!wc)
+        wc = GetSingleCreatureFromStorage(s_wcNpcEntry[team][idx], true);
+    if (!wc && m_wingCmdrDbGuid[team][idx])
+    {
+        ChangeBgCreatureSpawnState(m_wingCmdrDbGuid[team][idx], RESPAWN_IMMEDIATELY);
+        wc = map->GetCreature(m_wingCmdrGuid[team][idx]);
+        if (!wc)
+            wc = GetSingleCreatureFromStorage(s_wcNpcEntry[team][idx], true);
+    }
+
+    if (wc)
+    {
+        if (!wc->IsAlive())
+            wc->Respawn();
+
+        wc->CombatStopWithPets(true);
+        wc->getThreatManager().clearReferences();
+        wc->RemoveAllAurasOnEvade();
+        wc->SetActiveObjectState(false);
+        wc->SetRespawnCoord(target.x, target.y, z, target.o);
+        wc->NearTeleportTo(target.x, target.y, z, target.o);
+        wc->GetMotionMaster()->Clear(false, true);
+        wc->GetMotionMaster()->MoveIdle();
+        if (wc->AI())
+            wc->AI()->SendAIEvent(AI_EVENT_CUSTOM_B, wc, wc);
+    }
+
+    m_wingCmdrPos[team][idx][0] = target.x;
+    m_wingCmdrPos[team][idx][1] = target.y;
+    m_wingCmdrPos[team][idx][2] = z;
+}
+
+bool BattleGroundAV::StartWingCommanderEscort(PvpTeamIndex team, uint8 idx)
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS || !m_cfgWarMachine)
+        return false;
+
+    if (m_wingCmdrState[team][idx] != WC_CAPTIVE)
+        return false;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return false;
+
+    Creature* wc = map->GetCreature(m_wingCmdrGuid[team][idx]);
+    if (!wc)
+        wc = GetSingleCreatureFromStorage(s_wcNpcEntry[team][idx], true);
+    if (!wc || !wc->IsAlive())
+        return false;
+
+    m_wingCmdrGuid[team][idx] = wc->GetObjectGuid();
+    m_wingCmdrState[team][idx] = WC_ESCORTING;
+    m_wingCmdrEscortTimer[team][idx] = BG_AV_WC_ESCORT_MAX_TIME;
+    m_wingCmdrRespawnTimer[team][idx] = 0;
+
+    wc->SetActiveObjectState(true);
+    wc->SetWalk(false);
+
+    m_wingCmdrPos[team][idx][0] = wc->GetPositionX();
+    m_wingCmdrPos[team][idx][1] = wc->GetPositionY();
+    m_wingCmdrPos[team][idx][2] = wc->GetPositionZ();
+
+    if (wc->AI())
+        wc->AI()->SendAIEvent(AI_EVENT_CUSTOM_A, wc, wc);
+
+    sLog.outBasic("[EpicAV] %s Wing Commander %s (idx %u): WC_CAPTIVE -> WC_ESCORTING (guid=%s).",
+        team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", s_wcNames[team][idx], uint32(idx), wc->GetGuidStr().c_str());
+    return true;
+}
+
+void BattleGroundAV::OnWingCommanderArrivedHome(PvpTeamIndex team, uint8 idx)
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS)
+        return;
+
+    if (m_wingCmdrState[team][idx] != WC_ESCORTING)
+        return;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    AvElemPos const& home = s_wcHomePos[team][idx];
+    float const hz = ResolveAvGroundZ(map, home.x, home.y, home.z);
+
+    Creature* wc = map->GetCreature(m_wingCmdrGuid[team][idx]);
+    if (wc && wc->IsAlive())
+    {
+        wc->CombatStopWithPets(true);
+        wc->getThreatManager().clearReferences();
+        wc->SetActiveObjectState(false);
+        wc->SetRespawnCoord(home.x, home.y, hz, home.o);
+        if (wc->GetDistance2d(home.x, home.y) > 4.0f)
+            wc->NearTeleportTo(home.x, home.y, hz, home.o);
+        wc->SetFacingTo(home.o);
+        wc->GetMotionMaster()->Clear(false, true);
+        wc->GetMotionMaster()->MoveIdle();
+    }
+
+    m_wingCmdrEscortTimer[team][idx] = 0;
+    m_wingCmdrState[team][idx] = m_fleetQuotaReached[team][idx] ? WC_AIRSTRIKE_READY : WC_AT_BASE;
+    m_wingCmdrPos[team][idx][0] = home.x;
+    m_wingCmdrPos[team][idx][1] = home.y;
+    m_wingCmdrPos[team][idx][2] = hz;
+
+    Team const teamId = GetTeamIdByTeamIndex(team);
+    RewardHonorToTeam(GetBonusHonorFromKill(BG_AV_KILL_GET_COMMANDER), teamId);
+    RewardReputationToTeam(avTeamFactions[team], BG_AV_REP_GET_COMMANDER, teamId);
+    PlaySoundToAll(team == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+
+    // Credit Fallen Sky Lords (7301 Alliance / 7302 Horde) to alive friendly teammates
+    uint32 const triggerEntry = s_wcTriggerEntry[team][idx];
+    for (auto const& kv : GetPlayers())
+    {
+        if (Player* plr = map->GetPlayer(kv.first))
+            if (plr->GetTeam() == teamId && plr->IsAlive())
+                plr->KilledMonsterCredit(triggerEntry);
+    }
+
+    if (m_wingCmdrState[team][idx] == WC_AIRSTRIKE_READY && wc && wc->IsAlive())
+        SendBcdToAll(s_wcReadyBct[team][idx], CHAT_MSG_MONSTER_YELL, wc);
+
+    sLog.outBasic("[EpicAV] %s Wing Commander %s (idx %u): WC_ESCORTING -> %s (1x BHU + 25 rep + Fallen Sky Lords credit %u).",
+        team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", s_wcNames[team][idx], uint32(idx),
+        m_wingCmdrState[team][idx] == WC_AIRSTRIKE_READY ? "WC_AIRSTRIKE_READY" : "WC_AT_BASE", triggerEntry);
+}
+
+void BattleGroundAV::OnWingCommanderDied(PvpTeamIndex team, uint8 idx)
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS)
+        return;
+
+    if (m_wingCmdrState[team][idx] == WC_ESCORTING)
+    {
+        m_wingCmdrState[team][idx] = WC_CAPTIVE;
+        m_wingCmdrEscortTimer[team][idx] = 0;
+        m_wingCmdrRespawnTimer[team][idx] = BG_AV_WC_RESPAWN_TIMER;
+        m_wingCmdrRespawnAtHome[team][idx] = false;
+        m_wingCmdrPos[team][idx][0] = s_wcPrisonPos[team][idx].x;
+        m_wingCmdrPos[team][idx][1] = s_wcPrisonPos[team][idx].y;
+        m_wingCmdrPos[team][idx][2] = s_wcPrisonPos[team][idx].z;
+
+        if (Map* map = GetBgMap())
+            if (Creature* wc = map->GetCreature(m_wingCmdrGuid[team][idx]))
+                wc->SetActiveObjectState(false);
+
+        sLog.outBasic("[EpicAV] %s Wing Commander %s (idx %u) slain during escape -> WC_CAPTIVE (prison respawn in 120s).",
+            team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", s_wcNames[team][idx], uint32(idx));
+    }
+    else if (m_wingCmdrState[team][idx] == WC_AT_BASE || m_wingCmdrState[team][idx] == WC_AIRSTRIKE_READY)
+    {
+        m_wingCmdrRespawnTimer[team][idx] = BG_AV_WC_RESPAWN_TIMER;
+        m_wingCmdrRespawnAtHome[team][idx] = true;
+        sLog.outBasic("[EpicAV] %s Wing Commander %s (idx %u) slain at home base -> respawning at base in 120s.",
+            team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", s_wcNames[team][idx], uint32(idx));
+    }
+}
+
+bool BattleGroundAV::OnBeaconPlanted(PvpTeamIndex team, uint8 idx, Player* caster)
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS || !m_cfgWarMachine)
+        return false;
+
+    if (m_wingCmdrState[team][idx] != WC_AIRSTRIKE_READY)
+        return false;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return false;
+
+    DespawnActiveBeacon(team, idx);
+
+    AvElemPos const& focus = s_beaconFocusPos[team][idx];
+    float const bx = caster ? caster->GetPositionX() : focus.x;
+    float const by = caster ? caster->GetPositionY() : focus.y;
+    float const bz = ResolveAvGroundZ(map, bx, by, caster ? caster->GetPositionZ() : focus.z);
+    uint32 const goEntry = s_wcBeaconGoEntry[team][idx];
+
+    GameObject* beacon = new GameObject;
+    uint32 const lowGuid = map->GenerateLocalLowGuid(HIGHGUID_GAMEOBJECT, goEntry);
+    if (!beacon->Create(0, lowGuid, goEntry, map, bx, by, bz, caster ? caster->GetOrientation() : 0.0f))
+    {
+        delete beacon;
+        sLog.outError("[EpicAV] OnBeaconPlanted: failed to create Beacon GO %u.", goEntry);
+        return false;
+    }
+
+    beacon->SetRespawnTime(0);
+    beacon->SetLootState(GO_READY);
+    beacon->SetActiveObjectState(true);
+    map->Add(beacon);
+    beacon->AIM_Initialize();
+
+    m_activeBeaconGuid[team][idx] = beacon->GetObjectGuid();
+    m_activeBeaconPos[team][idx][0] = bx;
+    m_activeBeaconPos[team][idx][1] = by;
+    m_activeBeaconPos[team][idx][2] = bz;
+    m_wingCmdrState[team][idx] = WC_BEACON_ARMING;
+    m_wingCmdrBeaconTimer[team][idx] = BG_AV_WC_BEACON_ARM_TIMER;
+
+    if (Creature* wc = map->GetCreature(m_wingCmdrGuid[team][idx]))
+        SendBcdToAll(s_wcReadyBct[team][idx], CHAT_MSG_MONSTER_YELL, wc);
+    PlaySoundToAll(team == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_ASSAULTS : BG_AV_SOUND_HORDE_ASSAULTS);
+
+    sLog.outBasic("[EpicAV] %s Wing Commander %s (idx %u): WC_AIRSTRIKE_READY -> WC_BEACON_ARMING (GO %u planted by %s at %.1f, %.1f, %.1f; 60s arm timer).",
+        team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", s_wcNames[team][idx], uint32(idx),
+        goEntry, caster ? caster->GetName() : "unknown", bx, by, bz);
+    return true;
+}
+
+bool BattleGroundAV::OnBeaconDisarmed(PvpTeamIndex beaconTeam, uint8 idx, Player* disarmer)
+{
+    if (beaconTeam >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS)
+        return false;
+
+    if (m_wingCmdrState[beaconTeam][idx] != WC_BEACON_ARMING)
+        return false;
+
+    if (disarmer && GetTeamIndexByTeamId(disarmer->GetTeam()) == beaconTeam)
+        return false;
+
+    DespawnActiveBeacon(beaconTeam, idx);
+    m_wingCmdrBeaconTimer[beaconTeam][idx] = 0;
+    m_wingCmdrState[beaconTeam][idx] = WC_AIRSTRIKE_READY;
+
+    if (Map* map = GetBgMap())
+        if (Creature* wc = map->GetCreature(m_wingCmdrGuid[beaconTeam][idx]))
+            SendBcdToAll(BCT_WC_BEACON_DESTROYED, CHAT_MSG_MONSTER_YELL, wc);
+
+    PlaySoundToAll(beaconTeam == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_HORDE_GOOD : BG_AV_SOUND_ALLIANCE_GOOD);
+
+    sLog.outBasic("[EpicAV] %s Wing Commander %s (idx %u): WC_BEACON_ARMING -> WC_AIRSTRIKE_READY (Beacon disarmed by %s!).",
+        beaconTeam == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", s_wcNames[beaconTeam][idx], uint32(idx),
+        disarmer ? disarmer->GetName() : "enemy");
+    return true;
+}
+
+void BattleGroundAV::OnBeaconArmed(PvpTeamIndex team, uint8 idx)
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS)
+        return;
+
+    if (m_wingCmdrState[team][idx] != WC_BEACON_ARMING)
+        return;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    DespawnActiveBeacon(team, idx);
+    m_wingCmdrBeaconTimer[team][idx] = 0;
+
+    AvElemPos const& launch = s_aerialLaunchPos[team];
+    map->LoadGrid(launch.x, launch.y);
+    uint32 const flyerEntry = s_wcAerialEntry[team][idx];
+
+    TempSpawnSettings settings(nullptr, flyerEntry, launch.x, launch.y, launch.z, launch.o, TEMPSPAWN_DEAD_DESPAWN, 0, true);
+    Creature* flyer = WorldObject::SummonCreature(settings, map);
+    if (!flyer)
+    {
+        sLog.outError("[EpicAV] OnBeaconArmed: failed to summon Aerial Unit %u!", flyerEntry);
+        m_wingCmdrState[team][idx] = WC_AIRSTRIKE_READY;
+        return;
+    }
+
+    flyer->SetActiveObjectState(true);
+    flyer->SetLevitate(true);
+    flyer->SetCanFly(true);
+    flyer->CastSpell(flyer, BG_AV_SPELL_AERIAL_SPEED_BUFF, TRIGGERED_OLD_TRIGGERED);
+
+    m_aerialUnitGuid[team][idx] = flyer->GetObjectGuid();
+    m_wingCmdrState[team][idx] = WC_AIRBORNE;
+
+    SendBcdToAll(s_wcLaunchBct[team][idx], CHAT_MSG_MONSTER_YELL, flyer);
+    PlaySoundToAll(team == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+
+    sLog.outBasic("[EpicAV] %s Wing Commander %s (idx %u): WC_BEACON_ARMING -> WC_AIRBORNE (spawned Aerial Unit %u guid=%s).",
+        team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", s_wcNames[team][idx], uint32(idx),
+        flyerEntry, flyer->GetGuidStr().c_str());
+}
+
+void BattleGroundAV::OnAerialUnitDied(PvpTeamIndex team, uint8 idx)
+{
+    if (team >= PVP_TEAM_COUNT || idx >= BG_AV_MAX_WING_COMMANDERS)
+        return;
+
+    if (m_wingCmdrState[team][idx] != WC_AIRBORNE)
+        return;
+
+    m_aerialUnitGuid[team][idx].Clear();
+    m_wingCmdrState[team][idx] = WC_DEFEATED;
+
+    sLog.outBasic("[EpicAV] %s Wing Commander %s (idx %u): WC_AIRBORNE -> WC_DEFEATED (Aerial Unit shot down).",
+        team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", s_wcNames[team][idx], uint32(idx));
+}
+
+void BattleGroundAV::DespawnStabledMounts(PvpTeamIndex team)
+{
+    if (team >= PVP_TEAM_COUNT)
+        return;
+
+    Map* map = GetBgMap();
+    for (uint8 s = 0; s < BG_AV_MAX_STABLED_VISUALS; ++s)
+    {
+        if (!m_stabledMountGuids[team][s].IsEmpty())
+        {
+            if (map)
+                if (Creature* mount = map->GetCreature(m_stabledMountGuids[team][s]))
+                    mount->ForcedDespawn();
+            m_stabledMountGuids[team][s].Clear();
+        }
+    }
+    m_stabledMountCount[team] = 0;
+}
+
+void BattleGroundAV::OnMountStabled(PvpTeamIndex team, Player* tamer)
+{
+    if (team >= PVP_TEAM_COUNT || !m_cfgWarMachine)
+        return;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    // Spawn stabled visual mount in corral (strictly capped at 10 visuals per team)
+    if (m_stabledMountCount[team] < BG_AV_MAX_STABLED_VISUALS)
+    {
+        AvElemPos const& stable = s_stableMasterPos[team];
+        uint8 const slot = m_stabledMountCount[team];
+        float const angle = (2.0f * M_PI_F * float(slot)) / float(BG_AV_MAX_STABLED_VISUALS);
+        float const radius = 5.0f + float(slot % 2) * 2.5f;
+        float const mx = stable.x + std::cos(angle) * radius;
+        float const my = stable.y + std::sin(angle) * radius;
+        float const mz = ResolveAvGroundZ(map, mx, my, stable.z);
+        uint32 const visualEntry = (team == TEAM_INDEX_ALLIANCE) ? BG_AV_NPC_STABLED_ALTERAC_RAM : BG_AV_NPC_STABLED_FROSTWOLF;
+
+        TempSpawnSettings settings(nullptr, visualEntry, mx, my, mz, stable.o, TEMPSPAWN_MANUAL_DESPAWN, 0, false);
+        if (Creature* visual = WorldObject::SummonCreature(settings, map))
+        {
+            m_stabledMountGuids[team][slot] = visual->GetObjectGuid();
+            ++m_stabledMountCount[team];
+        }
+    }
+
+    sLog.outBasic("[EpicAV] %s mount tamed & delivered to stables by %s (stabled visuals=%u/%u; quest [8]=%u/%u).",
+        team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", tamer ? tamer->GetName() : "unknown",
+        uint32(m_stabledMountCount[team]), uint32(BG_AV_MAX_STABLED_VISUALS),
+        m_teamQuestStatus[team][8], ScaledQuota(25));
+}
+
+void BattleGroundAV::CleanupCavalryWave(PvpTeamIndex team, bool enterCooldown)
+{
+    if (team >= PVP_TEAM_COUNT)
+        return;
+
+    Map* map = GetBgMap();
+    for (uint8 i = 0; i < BG_AV_MAX_CAVALRY_UNITS; ++i)
+    {
+        if (!m_cavalryUnitGuids[team][i].IsEmpty())
+        {
+            if (map)
+                if (Creature* rider = map->GetCreature(m_cavalryUnitGuids[team][i]))
+                {
+                    rider->SetActiveObjectState(false);
+                    if (rider->IsAlive())
+                        rider->ForcedDespawn();
+                }
+            m_cavalryUnitGuids[team][i].Clear();
+        }
+    }
+
+    m_cavalryWaveTimer[team] = 0;
+    m_cavalryPos[team][0] = s_cavalryLaunchPos[team].x;
+    m_cavalryPos[team][1] = s_cavalryLaunchPos[team].y;
+    m_cavalryPos[team][2] = s_cavalryLaunchPos[team].z;
+
+    if (enterCooldown)
+    {
+        m_cavalryState[team] = CAV_COOLDOWN;
+        m_cavalryCooldownTimer[team] = BG_AV_CAV_COOLDOWN_TIMER;
+        sLog.outBasic("[EpicAV] %s Cavalry state: CAV_CHARGING -> CAV_COOLDOWN (15m).",
+            team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde");
+    }
+}
+
+bool BattleGroundAV::StartCavalryCharge(PvpTeamIndex team)
+{
+    if (team >= PVP_TEAM_COUNT || !m_cfgWarMachine || m_cavalryState[team] != CAV_READY)
+        return false;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return false;
+
+    DespawnStabledMounts(team);
+
+    AvElemPos const& base = s_cavalryLaunchPos[team];
+    map->LoadGrid(base.x, base.y);
+    uint32 const riderEntry = (team == TEAM_INDEX_ALLIANCE) ? BG_AV_NPC_STORMPIKE_RAM_RIDER : BG_AV_NPC_FROSTWOLF_WOLF_RIDER;
+    float const tierScale = 1.0f + 0.15f * float(std::min<uint8>(m_armorScrapTier[team], 3));
+
+    Creature* cmdr = GetSingleCreatureFromStorage(team == TEAM_INDEX_ALLIANCE ? BG_AV_NPC_RAM_RIDER_COMMANDER : BG_AV_NPC_WOLF_RIDER_COMMANDER, true);
+    if (cmdr && cmdr->IsAlive())
+        SendBcdToAll(team == TEAM_INDEX_ALLIANCE ? BCT_CAV_LAUNCH_ALLIANCE : BCT_CAV_LAUNCH_HORDE, CHAT_MSG_MONSTER_YELL, cmdr);
+
+    uint8 spawned = 0;
+    for (uint8 i = 0; i < BG_AV_MAX_CAVALRY_UNITS; ++i)
+    {
+        // 2-column formation (4 rows x 2 cols)
+        float const colOffset = (i % 2 == 0) ? -2.5f : 2.5f;
+        float const rowOffset = -3.5f * float(i / 2);
+        float const rx = base.x + rowOffset;
+        float const ry = base.y + colOffset;
+        float const rz = ResolveAvGroundZ(map, rx, ry, base.z);
+
+        TempSpawnSettings settings(nullptr, riderEntry, rx, ry, rz, base.o, TEMPSPAWN_DEAD_DESPAWN, 0, true);
+        if (Creature* rider = WorldObject::SummonCreature(settings, map))
+        {
+            rider->SetActiveObjectState(true);
+            rider->SetWalk(false);
+            rider->SetSpeedRate(MOVE_RUN, 2.0f);
+
+            if (tierScale > 1.001f)
+            {
+                uint32 const hp = uint32(std::round(float(rider->GetCreateHealth()) * tierScale));
+                rider->SetCreateHealth(hp);
+                rider->UpdateMaxHealth();
+                rider->SetHealth(rider->GetMaxHealth());
+                for (uint8 att = BASE_ATTACK; att < MAX_ATTACK; ++att)
+                {
+                    WeaponAttackType wt = WeaponAttackType(att);
+                    rider->SetBaseWeaponDamage(wt, MINDAMAGE, rider->GetBaseWeaponDamage(wt, MINDAMAGE) * tierScale);
+                    rider->SetBaseWeaponDamage(wt, MAXDAMAGE, rider->GetBaseWeaponDamage(wt, MAXDAMAGE) * tierScale);
+                    rider->UpdateDamagePhysical(wt);
+                }
+            }
+
+            m_cavalryUnitGuids[team][i] = rider->GetObjectGuid();
+            ++spawned;
+        }
+    }
+
+    if (!spawned)
+        return false;
+
+    m_cavalryState[team] = CAV_CHARGING;
+    m_cavalryAutoStartTimer[team] = 0;
+    m_cavalryWaveTimer[team] = BG_AV_CAV_WAVE_MAX_TIME;
+    m_cavalryPos[team][0] = base.x;
+    m_cavalryPos[team][1] = base.y;
+    m_cavalryPos[team][2] = base.z;
+
+    PlaySoundToAll(team == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+
+    sLog.outBasic("[EpicAV] %s Cavalry state: CAV_READY -> CAV_CHARGING (spawned %u/%u entry %u, ArmorTier=%u, scale=%.2fx).",
+        team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", uint32(spawned), uint32(BG_AV_MAX_CAVALRY_UNITS),
+        riderEntry, uint32(m_armorScrapTier[team]), tierScale);
+    return true;
+}
+
+void BattleGroundAV::CleanupGroundAssaultWave(PvpTeamIndex team, bool enterCooldown)
+{
+    if (team >= PVP_TEAM_COUNT)
+        return;
+
+    Map* map = GetBgMap();
+    for (uint8 i = 0; i < BG_AV_MAX_GROUND_ASSAULT_UNITS; ++i)
+    {
+        if (!m_gaUnitGuids[team][i].IsEmpty())
+        {
+            if (map)
+                if (Creature* unit = map->GetCreature(m_gaUnitGuids[team][i]))
+                {
+                    unit->SetActiveObjectState(false);
+                    if (unit->IsAlive())
+                        unit->ForcedDespawn();
+                }
+            m_gaUnitGuids[team][i].Clear();
+        }
+    }
+
+    m_gaWaveTimer[team] = 0;
+    m_groundAssaultPos[team][0] = s_gaLaunchPos[team].x;
+    m_groundAssaultPos[team][1] = s_gaLaunchPos[team].y;
+    m_groundAssaultPos[team][2] = s_gaLaunchPos[team].z;
+
+    if (enterCooldown)
+    {
+        m_groundAssaultState[team] = GA_COOLDOWN;
+        m_gaCooldownTimer[team] = BG_AV_GA_COOLDOWN_TIMER;
+        sLog.outBasic("[EpicAV] %s Ground Assault state: GA_MARCHING -> GA_COOLDOWN (15m).",
+            team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde");
+    }
+}
+
+bool BattleGroundAV::StartGroundAssault(PvpTeamIndex team)
+{
+    if (team >= PVP_TEAM_COUNT || !m_cfgWarMachine || m_groundAssaultState[team] != GA_READY)
+        return false;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return false;
+
+    AvElemPos const& base = s_gaLaunchPos[team];
+    map->LoadGrid(base.x, base.y);
+
+    uint8 const tier = std::min<uint8>(m_armorScrapTier[team], 3);
+    uint32 const meleeEntry = (team == TEAM_INDEX_ALLIANCE)
+        ? (BG_AV_NPC_STORMPIKE_COMMANDO_BASE + tier)
+        : (BG_AV_NPC_FROSTWOLF_REAVER_BASE + tier);
+    uint32 const rangedEntry = (team == TEAM_INDEX_ALLIANCE)
+        ? (BG_AV_NPC_STORMPIKE_RANGER_BASE + tier)
+        : (BG_AV_NPC_FROSTWOLF_OUTRUNNER_BASE + tier);
+
+    Creature* marshal = GetSingleCreatureFromStorage(team == TEAM_INDEX_ALLIANCE ? BG_AV_NPC_FIELD_MARSHAL_TERAVAINE : BG_AV_NPC_WARMASTER_GARRICK, true);
+    if (marshal && marshal->IsAlive())
+        SendBcdToAll(team == TEAM_INDEX_ALLIANCE ? BCT_GA_LAUNCH_ALLIANCE : BCT_GA_LAUNCH_HORDE, CHAT_MSG_MONSTER_YELL, marshal);
+
+    uint8 spawned = 0;
+    for (uint8 i = 0; i < BG_AV_MAX_GROUND_ASSAULT_UNITS; ++i)
+    {
+        // 6x melee Commandos/Reavers + 2x ranged Rangers/Outrunners
+        uint32 const entry = (i < 6) ? meleeEntry : rangedEntry;
+        float const colOffset = (i % 2 == 0) ? -2.0f : 2.0f;
+        float const rowOffset = -2.5f * float(i / 2);
+        float const ux = base.x + rowOffset;
+        float const uy = base.y + colOffset;
+        float const uz = ResolveAvGroundZ(map, ux, uy, base.z);
+
+        TempSpawnSettings settings(nullptr, entry, ux, uy, uz, base.o, TEMPSPAWN_DEAD_DESPAWN, 0, true);
+        if (Creature* unit = WorldObject::SummonCreature(settings, map))
+        {
+            unit->SetActiveObjectState(true);
+            unit->SetWalk(false);
+            m_gaUnitGuids[team][i] = unit->GetObjectGuid();
+            ++spawned;
+        }
+    }
+
+    if (!spawned)
+        return false;
+
+    m_groundAssaultState[team] = GA_MARCHING;
+    m_gaAutoStartTimer[team] = 0;
+    m_gaWaveTimer[team] = BG_AV_GA_WAVE_MAX_TIME;
+    m_groundAssaultPos[team][0] = base.x;
+    m_groundAssaultPos[team][1] = base.y;
+    m_groundAssaultPos[team][2] = base.z;
+
+    PlaySoundToAll(team == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+
+    sLog.outBasic("[EpicAV] %s Ground Assault state: GA_READY -> GA_MARCHING (spawned %u/%u: 6x %u + 2x %u, ArmorTier=%u).",
+        team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", uint32(spawned), uint32(BG_AV_MAX_GROUND_ASSAULT_UNITS),
+        meleeEntry, rangedEntry, uint32(tier));
+    return true;
+}
+
+void BattleGroundAV::SyncWarMachinePositions()
+{
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+    {
+        for (uint8 w = 0; w < BG_AV_MAX_WING_COMMANDERS; ++w)
+        {
+            if (m_wingCmdrState[t][w] == WC_ESCORTING)
+            {
+                if (Creature* wc = map->GetCreature(m_wingCmdrGuid[t][w]))
+                {
+                    m_wingCmdrPos[t][w][0] = wc->GetPositionX();
+                    m_wingCmdrPos[t][w][1] = wc->GetPositionY();
+                    m_wingCmdrPos[t][w][2] = wc->GetPositionZ();
+                }
+            }
+            else if (m_wingCmdrState[t][w] == WC_CAPTIVE)
+            {
+                m_wingCmdrPos[t][w][0] = s_wcPrisonPos[t][w].x;
+                m_wingCmdrPos[t][w][1] = s_wcPrisonPos[t][w].y;
+                m_wingCmdrPos[t][w][2] = s_wcPrisonPos[t][w].z;
+            }
+            else
+            {
+                m_wingCmdrPos[t][w][0] = s_wcHomePos[t][w].x;
+                m_wingCmdrPos[t][w][1] = s_wcHomePos[t][w].y;
+                m_wingCmdrPos[t][w][2] = s_wcHomePos[t][w].z;
+            }
+        }
+
+        if (m_cavalryState[t] == CAV_CHARGING)
+        {
+            for (uint8 i = 0; i < BG_AV_MAX_CAVALRY_UNITS; ++i)
+            {
+                if (Creature* rider = map->GetCreature(m_cavalryUnitGuids[t][i]))
+                {
+                    if (rider->IsAlive())
+                    {
+                        m_cavalryPos[t][0] = rider->GetPositionX();
+                        m_cavalryPos[t][1] = rider->GetPositionY();
+                        m_cavalryPos[t][2] = rider->GetPositionZ();
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (m_groundAssaultState[t] == GA_MARCHING)
+        {
+            for (uint8 i = 0; i < BG_AV_MAX_GROUND_ASSAULT_UNITS; ++i)
+            {
+                if (Creature* unit = map->GetCreature(m_gaUnitGuids[t][i]))
+                {
+                    if (unit->IsAlive())
+                    {
+                        m_groundAssaultPos[t][0] = unit->GetPositionX();
+                        m_groundAssaultPos[t][1] = unit->GetPositionY();
+                        m_groundAssaultPos[t][2] = unit->GetPositionZ();
+                        break;
+                    }
+                }
+            }
+        }
+    }
+}
+
+void BattleGroundAV::UpdateWarMachineState(uint32 diff)
+{
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+    {
+        PvpTeamIndex const team = PvpTeamIndex(t);
+
+        // 1. Wing Commanders & Air Strikes
+        for (uint8 w = 0; w < BG_AV_MAX_WING_COMMANDERS; ++w)
+        {
+            if (m_wingCmdrRespawnTimer[t][w])
+            {
+                if (m_wingCmdrRespawnTimer[t][w] <= diff)
+                {
+                    m_wingCmdrRespawnTimer[t][w] = 0;
+                    RespawnWingCommander(team, w, m_wingCmdrRespawnAtHome[t][w]);
+                    sLog.outBasic("[EpicAV] %s Wing Commander %s (idx %u) respawned at %s.",
+                        t == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", s_wcNames[t][w], uint32(w),
+                        m_wingCmdrRespawnAtHome[t][w] ? "home base" : "prison");
+                }
+                else
+                    m_wingCmdrRespawnTimer[t][w] -= diff;
+            }
+
+            switch (m_wingCmdrState[t][w])
+            {
+                case WC_ESCORTING:
+                {
+                    if (Creature* wc = map->GetCreature(m_wingCmdrGuid[t][w]))
+                    {
+                        if (!wc->IsAlive())
+                        {
+                            OnWingCommanderDied(team, w);
+                            break;
+                        }
+                    }
+                    if (m_wingCmdrEscortTimer[t][w])
+                    {
+                        if (m_wingCmdrEscortTimer[t][w] <= diff)
+                        {
+                            sLog.outBasic("[EpicAV] %s Wing Commander %s escort hit 15m cap -> completing arrival at base.",
+                                t == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", s_wcNames[t][w]);
+                            OnWingCommanderArrivedHome(team, w);
+                        }
+                        else
+                            m_wingCmdrEscortTimer[t][w] -= diff;
+                    }
+                    break;
+                }
+                case WC_BEACON_ARMING:
+                {
+                    if (m_wingCmdrBeaconTimer[t][w] <= diff)
+                        OnBeaconArmed(team, w);
+                    else
+                        m_wingCmdrBeaconTimer[t][w] -= diff;
+                    break;
+                }
+                case WC_AIRBORNE:
+                {
+                    Creature* flyer = map->GetCreature(m_aerialUnitGuid[t][w]);
+                    if (!flyer || !flyer->IsAlive())
+                        OnAerialUnitDied(team, w);
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+
+        // 2. Cavalry Charge state machine
+        switch (m_cavalryState[t])
+        {
+            case CAV_READY:
+            {
+                if (m_cavalryAutoStartTimer[t])
+                {
+                    if (m_cavalryAutoStartTimer[t] <= diff)
+                    {
+                        m_cavalryAutoStartTimer[t] = 0;
+                        if (!StartCavalryCharge(team))
+                            m_cavalryAutoStartTimer[t] = 15 * IN_MILLISECONDS;
+                    }
+                    else
+                        m_cavalryAutoStartTimer[t] -= diff;
+                }
+                break;
+            }
+            case CAV_CHARGING:
+            {
+                uint8 aliveCount = 0;
+                for (uint8 i = 0; i < BG_AV_MAX_CAVALRY_UNITS; ++i)
+                    if (Creature* r = map->GetCreature(m_cavalryUnitGuids[t][i]))
+                        if (r->IsAlive())
+                            ++aliveCount;
+
+                if (aliveCount == 0 || m_cavalryWaveTimer[t] <= diff)
+                    CleanupCavalryWave(team, true);
+                else
+                    m_cavalryWaveTimer[t] -= diff;
+                break;
+            }
+            case CAV_COOLDOWN:
+            {
+                if (m_cavalryCooldownTimer[t] <= diff)
+                {
+                    m_cavalryCooldownTimer[t] = 0;
+                    m_cavalryState[t] = CAV_COLLECTING;
+                    m_cavalryQuotaReached[t] = false;
+                    m_teamQuestStatus[t][7] = 0;
+                    m_teamQuestStatus[t][8] = 0;
+                    sLog.outBasic("[EpicAV] %s Cavalry cooldown finished -> CAV_COLLECTING.",
+                        t == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde");
+                }
+                else
+                    m_cavalryCooldownTimer[t] -= diff;
+                break;
+            }
+            default:
+                break;
+        }
+
+        // 3. Ground Assault state machine
+        switch (m_groundAssaultState[t])
+        {
+            case GA_READY:
+            {
+                if (m_gaAutoStartTimer[t])
+                {
+                    if (m_gaAutoStartTimer[t] <= diff)
+                    {
+                        m_gaAutoStartTimer[t] = 0;
+                        if (!StartGroundAssault(team))
+                            m_gaAutoStartTimer[t] = 15 * IN_MILLISECONDS;
+                    }
+                    else
+                        m_gaAutoStartTimer[t] -= diff;
+                }
+                break;
+            }
+            case GA_MARCHING:
+            {
+                uint8 aliveCount = 0;
+                for (uint8 i = 0; i < BG_AV_MAX_GROUND_ASSAULT_UNITS; ++i)
+                    if (Creature* u = map->GetCreature(m_gaUnitGuids[t][i]))
+                        if (u->IsAlive())
+                            ++aliveCount;
+
+                if (aliveCount == 0 || m_gaWaveTimer[t] <= diff)
+                    CleanupGroundAssaultWave(team, true);
+                else
+                    m_gaWaveTimer[t] -= diff;
+                break;
+            }
+            case GA_COOLDOWN:
+            {
+                if (m_gaCooldownTimer[t] <= diff)
+                {
+                    m_gaCooldownTimer[t] = 0;
+                    m_groundAssaultState[t] = GA_COLLECTING;
+                    m_groundAssaultQuotaReached[t] = false;
+                    m_teamQuestStatus[t][5] = 0;
+                    m_teamQuestStatus[t][6] = 0;
+                    sLog.outBasic("[EpicAV] %s Ground Assault cooldown finished -> GA_COLLECTING.",
+                        t == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde");
+                }
+                else
+                    m_gaCooldownTimer[t] -= diff;
+                break;
+            }
+            default:
+                break;
+        }
+    }
 }
 
 AVWingCmdrState BattleGroundAV::GetWingCommanderState(PvpTeamIndex team, uint8 idx) const
