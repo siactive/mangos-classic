@@ -83,6 +83,7 @@ All new `mangosd.conf` settings default to **upstream-compatible behavior** (`0`
 | — | `c0491b373` | **Batch C:** Exempt `GetPlayerbotAI()` bots from shared account 5/hr instance caps (`CanEnterNewInstance`/`AddNewInstanceId`/DB timers) under `ENABLE_PLAYERBOTS`. |
 | — | `a740a85b3` | Re-send `MakeYouJoined` for built-in (`IsConstant()`) channels in `Channel::Join` and `Player::RestoreTaxiLocalChannels` to fix 1.12.1 taxi/manual `/join` desync; auto-complete `npc_escortAI`/`FollowerAI` quests for autonomous bots (`ENABLE_PLAYERBOTS`) with `BotEscortCreatureStateGuard` restoring NPC state cleanly. |
 | — | `4831276e1` | Clear `RemoveTimedQuest` + `m_timer = 0` + quest slot timer on auto-completed timed bot escorts (e.g., *Mist* `938`) and skip re-arming completed timed-quest timers for bots in `Player::_LoadQuestStatus`. |
+| — | `5cb0887c2` | Default-initialize `Mail::has_items = false` (`src/game/Mails/Mail.h`), explicitly assign `m->has_items = has_items;` in `MailDraft::SendMailTo` (`src/game/Mails/Mail.cpp`), and reset `has_items = false` in `Mail::RemoveItem` when `items.empty() && !mailTemplateId` so gold-only and collected AH mails never persist with stale `has_items = 1`. |
 
 ---
 
