@@ -27,10 +27,58 @@
 #include "Globals/ObjectMgr.h"
 #include "World/World.h"
 #include "Log/Log.h"
+#include "AI/BaseAI/UnitAI.h"
 #include "AI/ScriptDevAI/include/sc_grid_searchers.h"
 
 #include <algorithm>
 #include <cmath>
+
+namespace
+{
+    struct AvElemPos
+    {
+        float x, y, z, o;
+    };
+
+    // Verified ClassicDB Map 30 home spawns for Arch Druid Renferal (13442) & Primalist Thurloga (13236)
+    static AvElemPos const s_elemHomePos[PVP_TEAM_COUNT] =
+    {
+        {   729.20f,  -78.81f, 51.63f, 3.98f },  // TEAM_INDEX_ALLIANCE (Renferal)
+        { -1319.56f, -342.68f, 60.34f, 1.20f },  // TEAM_INDEX_HORDE (Thurloga)
+    };
+
+    // Verified ClassicDB Map 30 home spawns for 3x Druid of the Grove (13443) & 3x Frostwolf Shaman (13284)
+    static AvElemPos const s_elemAcolyteHomePos[PVP_TEAM_COUNT][BG_AV_MAX_ELEM_ACOLYTES] =
+    {
+        {
+            { 724.77f, -84.16f, 51.63f, 3.98f },
+            { 725.55f, -79.50f, 51.63f, 3.98f },
+            { 729.12f, -82.87f, 51.63f, 3.98f },
+        },
+        {
+            { -1317.61f, -342.85f, 60.37f, 1.20f },
+            { -1319.31f, -344.48f, 60.38f, 1.20f },
+            { -1321.64f, -343.73f, 60.48f, 1.20f },
+        }
+    };
+
+    // Verified flat open Field of Strife summoning circles (~157y apart so both rituals can run simultaneously)
+    static AvElemPos const s_elemRitualPos[PVP_TEAM_COUNT] =
+    {
+        { -206.645f, -264.661f, 6.668f, 3.50f }, // TEAM_INDEX_ALLIANCE (Circle of Calling 178670 -> Ivus)
+        { -360.257f, -299.908f, 9.757f, 0.40f }, // TEAM_INDEX_HORDE (Altar of Summoning 178465 -> Lokholar)
+    };
+
+    static float ResolveAvGroundZ(Map const* map, float x, float y, float fallbackZ)
+    {
+        if (!map)
+            return fallbackZ;
+        float const h = map->GetHeight(x, y, fallbackZ + 5.0f);
+        if (h > INVALID_HEIGHT && std::fabs(h - fallbackZ) < 15.0f)
+            return h;
+        return fallbackZ;
+    }
+}
 
 BattleGroundAV::BattleGroundAV()
     : m_mineYellTimer(BG_AV_MINE_YELL),
@@ -55,7 +103,8 @@ BattleGroundAV::BattleGroundAV()
       m_cfgQuotaScale(100),
       m_cfgSwellOfSoulsMode(1),
       m_cfgMinMatchTimeBeforeRushSec(0),
-      m_captainBuffTimer(0)
+      m_captainBuffTimer(0),
+      m_elemPosSyncTimer(BG_AV_ELEM_POS_SYNC_INTERVAL)
 {
     m_startMessageIds[BG_STARTING_EVENT_FIRST]  = 0;
     m_startMessageIds[BG_STARTING_EVENT_SECOND] = LANG_BG_AV_START_ONE_MINUTE;
@@ -77,8 +126,23 @@ BattleGroundAV::BattleGroundAV()
         m_groundAssaultQuotaReached[i] = false;
         m_cavalryQuotaReached[i] = false;
         m_elemState[i] = ELEM_COLLECTING;
+        m_elemSummonerDbGuid[i] = 0;
+        m_elemAutoStartTimer[i] = 0;
+        m_elemEscortTimeoutTimer[i] = 0;
+        m_elemRitualTimer[i] = 0;
+        m_elemResetTimer[i] = 0;
+        m_elemStagingTimer[i] = 0;
+        m_elemSummonerPos[i][0] = s_elemHomePos[i].x;
+        m_elemSummonerPos[i][1] = s_elemHomePos[i].y;
+        m_elemSummonerPos[i][2] = s_elemHomePos[i].z;
+        m_elemBossPos[i][0] = s_elemRitualPos[i].x;
+        m_elemBossPos[i][1] = s_elemRitualPos[i].y;
+        m_elemBossPos[i][2] = s_elemRitualPos[i].z;
         m_cavalryState[i] = CAV_COLLECTING;
         m_groundAssaultState[i] = GA_COLLECTING;
+
+        for (uint8 a = 0; a < BG_AV_MAX_ELEM_ACOLYTES; ++a)
+            m_elemAcolyteDbGuids[i][a] = 0;
 
         for (uint8 w = 0; w < BG_AV_MAX_WING_COMMANDERS; ++w)
         {
@@ -234,6 +298,18 @@ void BattleGroundAV::HandleKillUnit(Creature* creature, Player* killer)
         case BG_AV_NPC_KORRAK_THE_BLOODRAGER:
             m_korrakGuid.Clear();
             break;
+        case BG_AV_NPC_ARCH_DRUID_RENFERAL:
+            OnElementalSummonerDied(TEAM_INDEX_ALLIANCE);
+            break;
+        case BG_AV_NPC_PRIMALIST_THURLOGA:
+            OnElementalSummonerDied(TEAM_INDEX_HORDE);
+            break;
+        case BG_AV_NPC_IVUS_FOREST_LORD:
+            OnElementalBossDied(TEAM_INDEX_ALLIANCE);
+            break;
+        case BG_AV_NPC_LOKHOLAR_ICE_LORD:
+            OnElementalBossDied(TEAM_INDEX_HORDE);
+            break;
         default:
         {
             if (killer && (m_cfgWarMachine || m_cfgClassicMode >= 1) && IsLieutenantOrCommander(creature->GetEntry()))
@@ -291,11 +367,40 @@ void BattleGroundAV::HandleCreatureCreate(Creature* creature)
         case BG_AV_NPC_ARCH_DRUID_RENFERAL:
             m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
             m_elemSummonerGuid[TEAM_INDEX_ALLIANCE] = creature->GetObjectGuid();
+            if (creature->GetDbGuid())
+                m_elemSummonerDbGuid[TEAM_INDEX_ALLIANCE] = creature->GetDbGuid();
             break;
         case BG_AV_NPC_PRIMALIST_THURLOGA:
             m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
             m_elemSummonerGuid[TEAM_INDEX_HORDE] = creature->GetObjectGuid();
+            if (creature->GetDbGuid())
+                m_elemSummonerDbGuid[TEAM_INDEX_HORDE] = creature->GetDbGuid();
             break;
+        case BG_AV_NPC_DRUID_OF_THE_GROVE:
+        case BG_AV_NPC_FROSTWOLF_SHAMAN:
+        {
+            PvpTeamIndex const acTeam = (entry == BG_AV_NPC_DRUID_OF_THE_GROVE) ? TEAM_INDEX_ALLIANCE : TEAM_INDEX_HORDE;
+            uint32 const dbGuid = creature->GetDbGuid();
+            int8 freeSlot = -1;
+            for (uint8 a = 0; a < BG_AV_MAX_ELEM_ACOLYTES; ++a)
+            {
+                if (dbGuid && m_elemAcolyteDbGuids[acTeam][a] == dbGuid)
+                {
+                    m_elemAcolyteGuids[acTeam][a] = creature->GetObjectGuid();
+                    freeSlot = -1;
+                    break;
+                }
+                if (freeSlot < 0 && m_elemAcolyteGuids[acTeam][a].IsEmpty())
+                    freeSlot = int8(a);
+            }
+            if (freeSlot >= 0)
+            {
+                m_elemAcolyteGuids[acTeam][freeSlot] = creature->GetObjectGuid();
+                if (dbGuid)
+                    m_elemAcolyteDbGuids[acTeam][freeSlot] = dbGuid;
+            }
+            break;
+        }
         case BG_AV_NPC_IVUS_FOREST_LORD:
             m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
             m_elemBossGuid[TEAM_INDEX_ALLIANCE] = creature->GetObjectGuid();
@@ -478,9 +583,18 @@ void BattleGroundAV::HandleQuestComplete(uint32 questid, Player* player)
             {
                 m_elemQuotaReached[teamIdx] = true;
                 if (m_cfgWarMachine && m_elemState[teamIdx] == ELEM_COLLECTING)
+                {
                     m_elemState[teamIdx] = ELEM_ESCORT_READY;
-                sLog.outBasic("BattleGroundAV: %s reached Elemental Boss quota (%u/%u) -> ELEM_ESCORT_READY.",
-                    teamName, m_teamQuestStatus[teamIdx][4], quota);
+                    m_elemAutoStartTimer[teamIdx] = BG_AV_ELEM_AUTO_START_TIMER;
+                    PlaySoundToAll(teamIdx == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+                    sLog.outBasic("[EpicAV] %s Elemental state: ELEM_COLLECTING -> ELEM_ESCORT_READY (%u/%u, auto-start in 90s).",
+                        teamName, m_teamQuestStatus[teamIdx][4], quota);
+                }
+                else
+                {
+                    sLog.outBasic("BattleGroundAV: %s reached Elemental Boss quota (%u/%u).",
+                        teamName, m_teamQuestStatus[teamIdx][4], quota);
+                }
             }
             break;
         }
@@ -688,6 +802,9 @@ void BattleGroundAV::Update(uint32 diff)
                 ProcessPlayerDestroyedPoint(AVNodeIds(i));
         }
     }
+
+    if (m_cfgWarMachine)
+        UpdateElementalState(diff);
 }
 
 void BattleGroundAV::StartingEventOpenDoors()
@@ -1205,6 +1322,7 @@ void BattleGroundAV::Reset()
     m_cfgMinMatchTimeBeforeRushSec = sWorld.getConfig(CONFIG_UINT32_BG_AV_MIN_MATCH_TIME_BEFORE_RUSH_SEC);
 
     m_captainBuffTimer = 0;
+    m_elemPosSyncTimer = BG_AV_ELEM_POS_SYNC_INTERVAL;
     m_korrakGuid.Clear();
 
     // set the reputation and honor variables:
@@ -1261,8 +1379,25 @@ void BattleGroundAV::Reset()
         m_cavalryQuotaReached[i] = false;
         m_elemState[i] = ELEM_COLLECTING;
         m_elemSummonerGuid[i].Clear();
+        m_elemSummonerDbGuid[i] = 0;
+        for (uint8 a = 0; a < BG_AV_MAX_ELEM_ACOLYTES; ++a)
+        {
+            m_elemAcolyteGuids[i][a].Clear();
+            m_elemAcolyteDbGuids[i][a] = 0;
+        }
         m_elemAltarGuid[i].Clear();
         m_elemBossGuid[i].Clear();
+        m_elemAutoStartTimer[i] = 0;
+        m_elemEscortTimeoutTimer[i] = 0;
+        m_elemRitualTimer[i] = 0;
+        m_elemResetTimer[i] = 0;
+        m_elemStagingTimer[i] = 0;
+        m_elemSummonerPos[i][0] = s_elemHomePos[i].x;
+        m_elemSummonerPos[i][1] = s_elemHomePos[i].y;
+        m_elemSummonerPos[i][2] = s_elemHomePos[i].z;
+        m_elemBossPos[i][0] = s_elemRitualPos[i].x;
+        m_elemBossPos[i][1] = s_elemRitualPos[i].y;
+        m_elemBossPos[i][2] = s_elemRitualPos[i].z;
         m_cavalryState[i] = CAV_COLLECTING;
         m_groundAssaultState[i] = GA_COLLECTING;
 
@@ -1435,6 +1570,597 @@ ObjectGuid BattleGroundAV::GetElementalBossGuid(PvpTeamIndex team) const
     if (team >= PVP_TEAM_COUNT)
         return ObjectGuid();
     return m_elemBossGuid[team];
+}
+
+void BattleGroundAV::GetElementalRitualPos(PvpTeamIndex team, float& x, float& y, float& z) const
+{
+    if (team >= PVP_TEAM_COUNT)
+    {
+        x = y = z = 0.0f;
+        return;
+    }
+    x = s_elemRitualPos[team].x;
+    y = s_elemRitualPos[team].y;
+    z = s_elemRitualPos[team].z;
+}
+
+void BattleGroundAV::GetElementalSummonerPos(PvpTeamIndex team, float& x, float& y, float& z) const
+{
+    if (team >= PVP_TEAM_COUNT)
+    {
+        x = y = z = 0.0f;
+        return;
+    }
+    x = m_elemSummonerPos[team][0];
+    y = m_elemSummonerPos[team][1];
+    z = m_elemSummonerPos[team][2];
+}
+
+void BattleGroundAV::GetElementalBossPos(PvpTeamIndex team, float& x, float& y, float& z) const
+{
+    if (team >= PVP_TEAM_COUNT)
+    {
+        x = y = z = 0.0f;
+        return;
+    }
+    x = m_elemBossPos[team][0];
+    y = m_elemBossPos[team][1];
+    z = m_elemBossPos[team][2];
+}
+
+void BattleGroundAV::DespawnElementalAltar(PvpTeamIndex team)
+{
+    if (team >= PVP_TEAM_COUNT || m_elemAltarGuid[team].IsEmpty())
+        return;
+
+    if (Map* map = GetBgMap())
+    {
+        if (GameObject* altar = map->GetGameObject(m_elemAltarGuid[team]))
+        {
+            altar->SetActiveObjectState(false);
+            altar->SetRespawnTime(0);
+            altar->SetLootState(GO_JUST_DEACTIVATED);
+        }
+    }
+    m_elemAltarGuid[team].Clear();
+}
+
+void BattleGroundAV::ResetElementalTeamToHome(PvpTeamIndex team, bool respawnDead)
+{
+    if (team >= PVP_TEAM_COUNT)
+        return;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    AvElemPos const& home = s_elemHomePos[team];
+    map->LoadGrid(home.x, home.y);
+
+    uint32 const leaderEntry = (team == TEAM_INDEX_ALLIANCE) ? BG_AV_NPC_ARCH_DRUID_RENFERAL : BG_AV_NPC_PRIMALIST_THURLOGA;
+    Creature* leader = map->GetCreature(m_elemSummonerGuid[team]);
+    if (!leader)
+        leader = GetSingleCreatureFromStorage(leaderEntry, true);
+
+    if (!leader && respawnDead && m_elemSummonerDbGuid[team])
+    {
+        ChangeBgCreatureSpawnState(m_elemSummonerDbGuid[team], RESPAWN_IMMEDIATELY);
+        leader = map->GetCreature(m_elemSummonerGuid[team]);
+        if (!leader)
+            leader = GetSingleCreatureFromStorage(leaderEntry, true);
+    }
+
+    if (leader)
+    {
+        if (!leader->IsAlive() && respawnDead)
+            leader->Respawn();
+
+        if (leader->IsAlive())
+        {
+            leader->CombatStopWithPets(true);
+            leader->getThreatManager().clearReferences();
+            leader->RemoveAllAurasOnEvade();
+            leader->InterruptSpell(CURRENT_CHANNELED_SPELL);
+            leader->SetActiveObjectState(false);
+            leader->NearTeleportTo(home.x, home.y, home.z, home.o);
+            leader->GetMotionMaster()->Clear(false, true);
+            leader->GetMotionMaster()->MoveIdle();
+            if (leader->AI())
+                leader->AI()->SendAIEvent(AI_EVENT_CUSTOM_B, leader, leader);
+        }
+    }
+
+    for (uint8 a = 0; a < BG_AV_MAX_ELEM_ACOLYTES; ++a)
+    {
+        Creature* acolyte = map->GetCreature(m_elemAcolyteGuids[team][a]);
+        if (!acolyte && respawnDead && m_elemAcolyteDbGuids[team][a])
+        {
+            ChangeBgCreatureSpawnState(m_elemAcolyteDbGuids[team][a], RESPAWN_IMMEDIATELY);
+            acolyte = map->GetCreature(m_elemAcolyteGuids[team][a]);
+        }
+
+        if (acolyte)
+        {
+            if (!acolyte->IsAlive() && respawnDead)
+                acolyte->Respawn();
+
+            if (acolyte->IsAlive())
+            {
+                AvElemPos const& acHome = s_elemAcolyteHomePos[team][a];
+                acolyte->CombatStopWithPets(true);
+                acolyte->getThreatManager().clearReferences();
+                acolyte->RemoveAllAurasOnEvade();
+                acolyte->SetActiveObjectState(false);
+                acolyte->NearTeleportTo(acHome.x, acHome.y, acHome.z, acHome.o);
+                acolyte->GetMotionMaster()->Clear(false, true);
+                acolyte->GetMotionMaster()->MoveIdle();
+            }
+        }
+    }
+
+    m_elemSummonerPos[team][0] = home.x;
+    m_elemSummonerPos[team][1] = home.y;
+    m_elemSummonerPos[team][2] = home.z;
+}
+
+bool BattleGroundAV::StartElementalEscort(PvpTeamIndex team)
+{
+    if (team >= PVP_TEAM_COUNT || !m_cfgWarMachine || m_elemState[team] != ELEM_ESCORT_READY)
+        return false;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return false;
+
+    AvElemPos const& home = s_elemHomePos[team];
+    map->LoadGrid(home.x, home.y);
+
+    uint32 const leaderEntry = (team == TEAM_INDEX_ALLIANCE) ? BG_AV_NPC_ARCH_DRUID_RENFERAL : BG_AV_NPC_PRIMALIST_THURLOGA;
+    uint32 const acolyteEntry = (team == TEAM_INDEX_ALLIANCE) ? BG_AV_NPC_DRUID_OF_THE_GROVE : BG_AV_NPC_FROSTWOLF_SHAMAN;
+    char const* teamName = (team == TEAM_INDEX_ALLIANCE) ? "Alliance" : "Horde";
+
+    Creature* leader = map->GetCreature(m_elemSummonerGuid[team]);
+    if (!leader)
+        leader = GetSingleCreatureFromStorage(leaderEntry, true);
+
+    if (!leader && m_elemSummonerDbGuid[team])
+    {
+        ChangeBgCreatureSpawnState(m_elemSummonerDbGuid[team], RESPAWN_IMMEDIATELY);
+        leader = map->GetCreature(m_elemSummonerGuid[team]);
+        if (!leader)
+            leader = GetSingleCreatureFromStorage(leaderEntry, true);
+    }
+
+    if (!leader)
+    {
+        sLog.outError("[EpicAV] %s StartElementalEscort: summoner %u not found on Map 30.", teamName, leaderEntry);
+        return false;
+    }
+
+    if (!leader->IsAlive())
+        leader->Respawn();
+
+    m_elemSummonerGuid[team] = leader->GetObjectGuid();
+    leader->SetActiveObjectState(true);
+    leader->SetWalk(false);
+
+    // Gather up to 3 nearby acolytes (or previously tracked acolytes) into formation follow
+    CreatureList acolytes;
+    GetCreatureListWithEntryInGrid(acolytes, leader, acolyteEntry, 45.0f);
+
+    static float const followAngles[BG_AV_MAX_ELEM_ACOLYTES] = { M_PI_F * 0.75f, M_PI_F, M_PI_F * 1.25f };
+    uint8 acCount = 0;
+
+    for (Creature* acolyte : acolytes)
+    {
+        if (!acolyte || acCount >= BG_AV_MAX_ELEM_ACOLYTES)
+            break;
+
+        if (!acolyte->IsAlive())
+            acolyte->Respawn();
+
+        m_elemAcolyteGuids[team][acCount] = acolyte->GetObjectGuid();
+        if (acolyte->GetDbGuid())
+            m_elemAcolyteDbGuids[team][acCount] = acolyte->GetDbGuid();
+
+        acolyte->SetActiveObjectState(true);
+        acolyte->SetWalk(false);
+        acolyte->GetMotionMaster()->Clear(false, true);
+        acolyte->GetMotionMaster()->MoveFollow(leader, 3.0f, followAngles[acCount], true);
+        ++acCount;
+    }
+
+    m_elemState[team] = ELEM_ESCORTING;
+    m_elemAutoStartTimer[team] = 0;
+    m_elemEscortTimeoutTimer[team] = BG_AV_ELEM_ESCORT_MAX_TIME;
+    m_elemSummonerPos[team][0] = leader->GetPositionX();
+    m_elemSummonerPos[team][1] = leader->GetPositionY();
+    m_elemSummonerPos[team][2] = leader->GetPositionZ();
+
+    if (leader->AI())
+        leader->AI()->SendAIEvent(AI_EVENT_CUSTOM_A, leader, leader);
+
+    sLog.outBasic("[EpicAV] %s Elemental state: ELEM_ESCORT_READY -> ELEM_ESCORTING (leader=%s, acolytes=%u).",
+        teamName, leader->GetGuidStr().c_str(), uint32(acCount));
+    return true;
+}
+
+void BattleGroundAV::OnElementalSummonerArrived(PvpTeamIndex team)
+{
+    if (team >= PVP_TEAM_COUNT || m_elemState[team] != ELEM_ESCORTING)
+        return;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    char const* teamName = (team == TEAM_INDEX_ALLIANCE) ? "Alliance" : "Horde";
+    Creature* leader = map->GetCreature(m_elemSummonerGuid[team]);
+    if (!leader || !leader->IsAlive())
+    {
+        OnElementalSummonerDied(team);
+        return;
+    }
+
+    DespawnElementalAltar(team);
+
+    AvElemPos const& circle = s_elemRitualPos[team];
+    float const rx = circle.x;
+    float const ry = circle.y;
+    float const rz = ResolveAvGroundZ(map, rx, ry, circle.z);
+    uint32 const goEntry = (team == TEAM_INDEX_ALLIANCE) ? BG_AV_GO_CIRCLE_OF_CALLING : BG_AV_GO_ALTAR_OF_SUMMONING;
+
+    GameObject* altar = new GameObject;
+    uint32 const lowGuid = map->GenerateLocalLowGuid(HIGHGUID_GAMEOBJECT, goEntry);
+    if (!altar->Create(0, lowGuid, goEntry, map, rx, ry, rz, circle.o))
+    {
+        delete altar;
+        sLog.outError("[EpicAV] %s OnElementalSummonerArrived: failed to create ritual GO %u.", teamName, goEntry);
+        OnElementalSummonerDied(team);
+        return;
+    }
+
+    altar->SetRespawnTime(0);
+    altar->SetOwnerGuid(leader->GetObjectGuid());
+    altar->SetSpawnerGuid(leader->GetObjectGuid());
+    altar->SetLootState(GO_READY);
+    altar->SetActiveObjectState(true);
+    map->Add(altar);
+    altar->AIM_Initialize();
+
+    m_elemAltarGuid[team] = altar->GetObjectGuid();
+    m_elemState[team] = ELEM_RITUAL_READY;
+    m_elemEscortTimeoutTimer[team] = 0;
+    m_elemRitualTimer[team] = BG_AV_ELEM_RITUAL_TIMEOUT;
+    m_elemSummonerPos[team][0] = rx;
+    m_elemSummonerPos[team][1] = ry;
+    m_elemSummonerPos[team][2] = rz;
+
+    // Anchor acolytes around the circle perimeter facing the altar
+    static float const ringAngles[BG_AV_MAX_ELEM_ACOLYTES] = { 0.0f, 2.094f, 4.189f };
+    for (uint8 a = 0; a < BG_AV_MAX_ELEM_ACOLYTES; ++a)
+    {
+        if (Creature* acolyte = map->GetCreature(m_elemAcolyteGuids[team][a]))
+        {
+            if (acolyte->IsAlive())
+            {
+                float const ax = rx + std::cos(ringAngles[a]) * 5.0f;
+                float const ay = ry + std::sin(ringAngles[a]) * 5.0f;
+                float const az = ResolveAvGroundZ(map, ax, ay, rz);
+                acolyte->GetMotionMaster()->Clear(false, true);
+                acolyte->GetMotionMaster()->MovePoint(0, ax, ay, az, FORCED_MOVEMENT_RUN, true);
+            }
+        }
+    }
+
+    SendBcdToAll(team == TEAM_INDEX_ALLIANCE ? BCT_RENFERAL_RITUAL_ARRIVE : BCT_THURLOGA_RITUAL_ARRIVE, CHAT_MSG_MONSTER_YELL, leader);
+    PlaySoundToAll(team == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+
+    sLog.outBasic("[EpicAV] %s Elemental state: ELEM_ESCORTING -> ELEM_RITUAL_READY (altar=%u guid=%s at %.1f, %.1f, %.1f; 15m timeout).",
+        teamName, goEntry, altar->GetGuidStr().c_str(), rx, ry, rz);
+}
+
+void BattleGroundAV::OnElementalSummonerDied(PvpTeamIndex team)
+{
+    if (team >= PVP_TEAM_COUNT)
+        return;
+
+    if (m_elemState[team] != ELEM_ESCORTING && m_elemState[team] != ELEM_RITUAL_READY)
+        return;
+
+    char const* teamName = (team == TEAM_INDEX_ALLIANCE) ? "Alliance" : "Horde";
+    AVElementalState const prevState = m_elemState[team];
+
+    DespawnElementalAltar(team);
+
+    // Despawn surviving acolytes cleanly so they respawn with the summoner at home base
+    if (Map* map = GetBgMap())
+    {
+        if (Creature* leader = map->GetCreature(m_elemSummonerGuid[team]))
+            leader->SetActiveObjectState(false);
+
+        for (uint8 a = 0; a < BG_AV_MAX_ELEM_ACOLYTES; ++a)
+        {
+            if (Creature* acolyte = map->GetCreature(m_elemAcolyteGuids[team][a]))
+            {
+                acolyte->SetActiveObjectState(false);
+                if (acolyte->IsAlive())
+                    acolyte->ForcedDespawn();
+            }
+        }
+    }
+
+    m_elemState[team] = ELEM_ESCORT_RESET;
+    m_elemEscortTimeoutTimer[team] = 0;
+    m_elemRitualTimer[team] = 0;
+    m_elemResetTimer[team] = BG_AV_ELEM_ESCORT_RESET_TIMER;
+    m_elemSummonerPos[team][0] = s_elemHomePos[team].x;
+    m_elemSummonerPos[team][1] = s_elemHomePos[team].y;
+    m_elemSummonerPos[team][2] = s_elemHomePos[team].z;
+
+    sLog.outBasic("[EpicAV] %s Elemental state: %u -> ELEM_ESCORT_RESET (180s recovery; %u turn-ins preserved).",
+        teamName, uint32(prevState), m_teamQuestStatus[team][4]);
+}
+
+void BattleGroundAV::OnElementalRitualComplete(PvpTeamIndex team)
+{
+    if (team >= PVP_TEAM_COUNT || m_elemState[team] != ELEM_RITUAL_READY)
+        return;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    char const* teamName = (team == TEAM_INDEX_ALLIANCE) ? "Alliance" : "Horde";
+    char const* bossName = (team == TEAM_INDEX_ALLIANCE) ? "Ivus the Forest Lord" : "Lokholar the Ice Lord";
+
+    DespawnElementalAltar(team);
+    m_elemRitualTimer[team] = 0;
+
+    AvElemPos const& circle = s_elemRitualPos[team];
+    float const bx = circle.x;
+    float const by = circle.y;
+    float const bz = ResolveAvGroundZ(map, bx, by, circle.z);
+    uint32 const bossEntry = (team == TEAM_INDEX_ALLIANCE) ? BG_AV_NPC_IVUS_FOREST_LORD : BG_AV_NPC_LOKHOLAR_ICE_LORD;
+
+    Creature* leader = map->GetCreature(m_elemSummonerGuid[team]);
+    Creature* boss = nullptr;
+    if (leader)
+    {
+        boss = leader->SummonCreature(bossEntry, bx, by, bz, circle.o, TEMPSPAWN_DEAD_DESPAWN, 0, true);
+    }
+    else
+    {
+        TempSpawnSettings settings(nullptr, bossEntry, bx, by, bz, circle.o, TEMPSPAWN_DEAD_DESPAWN, 0, true);
+        boss = WorldObject::SummonCreature(settings, map);
+    }
+
+    if (!boss)
+    {
+        sLog.outError("[EpicAV] %s OnElementalRitualComplete: failed to summon boss %u!", teamName, bossEntry);
+        OnElementalSummonerDied(team);
+        return;
+    }
+
+    boss->SetActiveObjectState(true);
+    m_elemBossGuid[team] = boss->GetObjectGuid();
+    m_elemBossPos[team][0] = bx;
+    m_elemBossPos[team][1] = by;
+    m_elemBossPos[team][2] = bz;
+
+    // Safe visual cast (do NOT cast 21287 which summons a duplicate Lokholar!)
+    if (team == TEAM_INDEX_ALLIANCE)
+    {
+        boss->CastSpell(boss, BG_AV_SPELL_IVUS_TELEPORT_VISUAL, TRIGGERED_OLD_TRIGGERED);
+        SendBcdToAll(BCT_IVUS_SPAWN, CHAT_MSG_MONSTER_YELL, boss);
+    }
+    else
+    {
+        boss->CastSpell(boss, BG_AV_SPELL_LOKHOLAR_ICE_BLAST, TRIGGERED_OLD_TRIGGERED);
+        if (leader && leader->IsAlive())
+            SendBcdToAll(BCT_THURLOGA_LOKHOLAR_ARRIVED, CHAT_MSG_MONSTER_YELL, leader);
+        SendBcdToAll(BCT_LOKHOLAR_SUMMON_YELL, CHAT_MSG_MONSTER_YELL, boss);
+    }
+
+    // Team-wide 1x BHU honor + 50 rep reward
+    Team const teamId = GetTeamIdByTeamIndex(team);
+    RewardHonorToTeam(GetBonusHonorFromKill(BG_AV_KILL_ELEMENTAL_SUMMON), teamId);
+    RewardReputationToTeam(avTeamFactions[team], BG_AV_REP_ELEMENTAL_SUMMON, teamId);
+    PlaySoundToAll(team == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+
+    // Return Renferal/Thurloga + acolytes cleanly back to home base
+    ResetElementalTeamToHome(team, false);
+
+    uint32 const stagingMs = std::max<uint32>(120000u, (uint32(BG_AV_ELEM_STAGING_BASE_TIME) * m_cfgQuotaScale) / 100u);
+    m_elemState[team] = ELEM_SUMMONED_STAGING;
+    m_elemStagingTimer[team] = stagingMs;
+
+    sLog.outBasic("[EpicAV] %s Elemental state: ELEM_RITUAL_READY -> ELEM_SUMMONED_STAGING (%s guid=%s spawned at %.1f, %.1f, %.1f; staging %us).",
+        teamName, bossName, boss->GetGuidStr().c_str(), bx, by, bz, stagingMs / IN_MILLISECONDS);
+}
+
+void BattleGroundAV::OnElementalBossDied(PvpTeamIndex team)
+{
+    if (team >= PVP_TEAM_COUNT)
+        return;
+
+    if (m_elemState[team] != ELEM_SUMMONED_STAGING && m_elemState[team] != ELEM_MARCHING)
+        return;
+
+    char const* teamName = (team == TEAM_INDEX_ALLIANCE) ? "Alliance" : "Horde";
+    char const* bossName = (team == TEAM_INDEX_ALLIANCE) ? "Ivus the Forest Lord" : "Lokholar the Ice Lord";
+
+    m_elemBossGuid[team].Clear();
+    m_elemStagingTimer[team] = 0;
+    m_elemState[team] = ELEM_FINISHED;
+
+    sLog.outBasic("[EpicAV] %s Elemental state: -> ELEM_FINISHED (%s slain).", teamName, bossName);
+}
+
+void BattleGroundAV::SyncElementalPositions()
+{
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+    {
+        if (m_elemState[t] == ELEM_ESCORTING || m_elemState[t] == ELEM_RITUAL_READY)
+        {
+            if (Creature* summoner = map->GetCreature(m_elemSummonerGuid[t]))
+            {
+                m_elemSummonerPos[t][0] = summoner->GetPositionX();
+                m_elemSummonerPos[t][1] = summoner->GetPositionY();
+                m_elemSummonerPos[t][2] = summoner->GetPositionZ();
+            }
+        }
+        else
+        {
+            m_elemSummonerPos[t][0] = s_elemHomePos[t].x;
+            m_elemSummonerPos[t][1] = s_elemHomePos[t].y;
+            m_elemSummonerPos[t][2] = s_elemHomePos[t].z;
+        }
+
+        if (m_elemState[t] == ELEM_SUMMONED_STAGING || m_elemState[t] == ELEM_MARCHING)
+        {
+            if (Creature* boss = map->GetCreature(m_elemBossGuid[t]))
+            {
+                m_elemBossPos[t][0] = boss->GetPositionX();
+                m_elemBossPos[t][1] = boss->GetPositionY();
+                m_elemBossPos[t][2] = boss->GetPositionZ();
+            }
+        }
+    }
+}
+
+void BattleGroundAV::UpdateElementalState(uint32 diff)
+{
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+    {
+        PvpTeamIndex const team = PvpTeamIndex(t);
+        char const* teamName = (team == TEAM_INDEX_ALLIANCE) ? "Alliance" : "Horde";
+
+        switch (m_elemState[t])
+        {
+            case ELEM_ESCORT_READY:
+            {
+                if (m_elemAutoStartTimer[t])
+                {
+                    if (m_elemAutoStartTimer[t] <= diff)
+                    {
+                        m_elemAutoStartTimer[t] = 0;
+                        if (!StartElementalEscort(team))
+                            m_elemAutoStartTimer[t] = 15 * IN_MILLISECONDS; // retry if grid/NPC not ready
+                    }
+                    else
+                        m_elemAutoStartTimer[t] -= diff;
+                }
+                break;
+            }
+            case ELEM_ESCORTING:
+            {
+                if (Creature* summoner = map->GetCreature(m_elemSummonerGuid[t]))
+                {
+                    if (!summoner->IsAlive())
+                    {
+                        OnElementalSummonerDied(team);
+                        break;
+                    }
+                }
+                if (m_elemEscortTimeoutTimer[t])
+                {
+                    if (m_elemEscortTimeoutTimer[t] <= diff)
+                    {
+                        sLog.outBasic("[EpicAV] %s Elemental escort timed out (20m) -> resetting.", teamName);
+                        OnElementalSummonerDied(team);
+                    }
+                    else
+                        m_elemEscortTimeoutTimer[t] -= diff;
+                }
+                break;
+            }
+            case ELEM_RITUAL_READY:
+            {
+                if (Creature* summoner = map->GetCreature(m_elemSummonerGuid[t]))
+                {
+                    if (!summoner->IsAlive())
+                    {
+                        OnElementalSummonerDied(team);
+                        break;
+                    }
+                }
+                if (m_elemRitualTimer[t])
+                {
+                    if (m_elemRitualTimer[t] <= diff)
+                    {
+                        sLog.outBasic("[EpicAV] %s Elemental ritual timed out (15m) -> resetting.", teamName);
+                        OnElementalSummonerDied(team);
+                    }
+                    else
+                        m_elemRitualTimer[t] -= diff;
+                }
+                break;
+            }
+            case ELEM_ESCORT_RESET:
+            {
+                if (m_elemResetTimer[t] <= diff)
+                {
+                    m_elemResetTimer[t] = 0;
+                    ResetElementalTeamToHome(team, true);
+                    m_elemState[t] = ELEM_ESCORT_READY;
+                    m_elemAutoStartTimer[t] = BG_AV_ELEM_AUTO_START_TIMER;
+                    sLog.outBasic("[EpicAV] %s Elemental state: ELEM_ESCORT_RESET -> ELEM_ESCORT_READY (summoner respawned; %u turn-ins preserved; auto-start in 90s).",
+                        teamName, m_teamQuestStatus[t][4]);
+                }
+                else
+                    m_elemResetTimer[t] -= diff;
+                break;
+            }
+            case ELEM_SUMMONED_STAGING:
+            {
+                Creature* boss = map->GetCreature(m_elemBossGuid[t]);
+                if (!boss || !boss->IsAlive())
+                {
+                    OnElementalBossDied(team);
+                    break;
+                }
+                if (m_elemStagingTimer[t] <= diff)
+                {
+                    m_elemStagingTimer[t] = 0;
+                    m_elemState[t] = ELEM_MARCHING;
+                    SendBcdToAll(team == TEAM_INDEX_ALLIANCE ? BCT_IVUS_MARCH : BCT_LOKHOLAR_MARCH, CHAT_MSG_MONSTER_YELL, boss);
+                    if (boss->AI())
+                        boss->AI()->SendAIEvent(AI_EVENT_CUSTOM_A, boss, boss);
+                    sLog.outBasic("[EpicAV] %s Elemental state: ELEM_SUMMONED_STAGING -> ELEM_MARCHING (%s marching on enemy base!).",
+                        teamName, team == TEAM_INDEX_ALLIANCE ? "Ivus the Forest Lord" : "Lokholar the Ice Lord");
+                }
+                else
+                    m_elemStagingTimer[t] -= diff;
+                break;
+            }
+            case ELEM_MARCHING:
+            {
+                Creature* boss = map->GetCreature(m_elemBossGuid[t]);
+                if (!boss || !boss->IsAlive())
+                    OnElementalBossDied(team);
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    if (m_elemPosSyncTimer <= diff)
+    {
+        m_elemPosSyncTimer = BG_AV_ELEM_POS_SYNC_INTERVAL;
+        SyncElementalPositions();
+    }
+    else
+        m_elemPosSyncTimer -= diff;
 }
 
 AVWingCmdrState BattleGroundAV::GetWingCommanderState(PvpTeamIndex team, uint8 idx) const

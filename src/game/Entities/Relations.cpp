@@ -1158,6 +1158,16 @@ bool Unit::CanAttackOnSight(Unit const* target) const
     if (target->GetTypeId() == TYPEID_UNIT && static_cast<Creature const*>(target)->IsPet() && static_cast<Pet const*>(target)->HasActionsDisabled())
         return false;
 
+    // Patch 1.11 QoL: Passive AV road/base guards do not auto-aggro Ivus (13419) or Lokholar (13256) on sight
+    // (players, player pets, and the opposing Elemental Lord still engage freely; guards still fight back if attacked)
+    if (GetMapId() == 30 && GetTypeId() == TYPEID_UNIT && !IsControlledByPlayer() && target->GetTypeId() == TYPEID_UNIT)
+    {
+        uint32 const targetEntry = target->GetEntry();
+        uint32 const selfEntry = GetEntry();
+        if ((targetEntry == 13419 || targetEntry == 13256) && selfEntry != 13419 && selfEntry != 13256)
+            return false;
+    }
+
     return (CanAttack(target) && IsEnemy(target));
 }
 

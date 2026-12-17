@@ -1467,6 +1467,25 @@ bool GameObject::CanUseNow(Player const* player) const
                 if (!player->IsInGroup(ownerPlayer, false))
                     return false;
             }
+            else if (owner && owner->IsCreature())
+            {
+                Unit const* ownerUnit = static_cast<Unit const*>(owner);
+                if (!GetMap()->IsBattleGround() || !ownerUnit->IsAlive())
+                    return false;
+
+                if (GetEntry() == BG_AV_GO_CIRCLE_OF_CALLING)
+                {
+                    if (player->GetTeam() != ALLIANCE)
+                        return false;
+                }
+                else if (GetEntry() == BG_AV_GO_ALTAR_OF_SUMMONING)
+                {
+                    if (player->GetTeam() != HORDE)
+                        return false;
+                }
+                else if (!player->IsFriend(ownerUnit))
+                    return false;
+            }
             break;
         }
         case GAMEOBJECT_TYPE_CHEST:
@@ -1918,17 +1937,39 @@ void GameObject::Use(Unit* user, SpellEntry const* spellInfo)
 
             GameObjectInfo const* info = GetGOInfo();
 
+            bool const isBgCreatureRitual = (owner && owner->GetTypeId() == TYPEID_UNIT && GetMap()->IsBattleGround());
+
             if (owner)
             {
-                if (owner->GetTypeId() != TYPEID_PLAYER)
-                    return;
+                if (owner->GetTypeId() == TYPEID_PLAYER)
+                {
+                    // accept only use by player from same group as owner, excluding owner itself (unique use already added in spell effect)
+                    if (player == (Player*)owner || (info->summoningRitual.castersGrouped && !player->IsInGroup(owner)))
+                        return;
 
-                // accept only use by player from same group as owner, excluding owner itself (unique use already added in spell effect)
-                if (player == (Player*)owner || (info->summoningRitual.castersGrouped && !player->IsInGroup(owner)))
-                    return;
+                    // expect owner to already be channeling, so if not...
+                    if (!owner->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+                        return;
+                }
+                else if (isBgCreatureRitual)
+                {
+                    if (!owner->IsAlive())
+                        return;
 
-                // expect owner to already be channeling, so if not...
-                if (!owner->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+                    if (GetEntry() == BG_AV_GO_CIRCLE_OF_CALLING)
+                    {
+                        if (player->GetTeam() != ALLIANCE)
+                            return;
+                    }
+                    else if (GetEntry() == BG_AV_GO_ALTAR_OF_SUMMONING)
+                    {
+                        if (player->GetTeam() != HORDE)
+                            return;
+                    }
+                    else if (!player->IsFriend(owner))
+                        return;
+                }
+                else
                     return;
             }
             else
@@ -1945,16 +1986,74 @@ void GameObject::Use(Unit* user, SpellEntry const* spellInfo)
                 }
             }
 
-            AddUniqueUse(player);
+            if (isBgCreatureRitual)
+            {
+                if (m_lootState != GO_READY)
+                    return;
 
-            if (info->summoningRitual.animSpell)
-                player->CastSpell(player, info->summoningRitual.animSpell, TRIGGERED_NONE);
+                // Prune any previous clickers who died, moved out of range, or stopped channeling
+                float const maxRange = GetInteractionDistance() + 10.0f;
+                for (auto itr = m_UniqueUsers.begin(); itr != m_UniqueUsers.end(); )
+                {
+                    if (*itr == player->GetObjectGuid())
+                    {
+                        ++itr;
+                        continue;
+                    }
+
+                    Player* prev = GetMap()->GetPlayer(*itr);
+                    if (!prev || !prev->IsAlive() || !prev->IsWithinDistInMap(this, maxRange) || !prev->IsNonMeleeSpellCasted(true))
+                        itr = m_UniqueUsers.erase(itr);
+                    else
+                        ++itr;
+                }
+
+                if (info->summoningRitual.animSpell)
+                {
+                    Spell* curChan = player->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+                    if (!curChan || curChan->m_spellInfo->Id != info->summoningRitual.animSpell)
+                    {
+                        SpellCastResult const res = player->CastSpell(player, info->summoningRitual.animSpell, TRIGGERED_NONE);
+                        if (res != SPELL_CAST_OK)
+                        {
+                            sLog.outDetail("[EpicAV] BG Ritual GO %u: %s animSpell %u cast failed (res=%u).",
+                                GetEntry(), player->GetName(), info->summoningRitual.animSpell, uint32(res));
+                            return;
+                        }
+                    }
+                }
+
+                uint32 const beforeCount = GetUniqueUseCount();
+                AddUniqueUse(player);
+                uint32 const afterCount = GetUniqueUseCount();
+                if (afterCount != beforeCount &&
+                    (afterCount == 1 || afterCount == 3 || afterCount == 5 || afterCount == 8 || afterCount >= info->summoningRitual.reqParticipants))
+                {
+                    char const* sideName = (GetEntry() == BG_AV_GO_CIRCLE_OF_CALLING) ? "Alliance/Ivus"
+                        : ((GetEntry() == BG_AV_GO_ALTAR_OF_SUMMONING) ? "Horde/Lokholar" : "BG");
+                    sLog.outBasic("[EpicAV] BG Ritual GO %u (%s): clicker %s joined (%u/%u).",
+                        GetEntry(), sideName, player->GetName(), afterCount, info->summoningRitual.reqParticipants);
+                }
+            }
             else
-                player->CastSpell(player, GetSpellId(), TRIGGERED_CHANNEL_ONLY);
+            {
+                AddUniqueUse(player);
+
+                if (info->summoningRitual.animSpell)
+                    player->CastSpell(player, info->summoningRitual.animSpell, TRIGGERED_NONE);
+                else
+                    player->CastSpell(player, GetSpellId(), TRIGGERED_CHANNEL_ONLY);
+            }
 
             // full amount unique participants including original summoner, need more
             if (GetUniqueUseCount() < info->summoningRitual.reqParticipants)
                 return;
+
+            if (isBgCreatureRitual)
+            {
+                sLog.outBasic("[EpicAV] BG Ritual GO %u reached %u/%u clickers -> triggering ritual spell %u!",
+                    GetEntry(), GetUniqueUseCount(), info->summoningRitual.reqParticipants, info->summoningRitual.spellId);
+            }
 
             if (info->summoningRitualCustom.delay)
                 m_delayedActionTimer = info->summoningRitualCustom.delay;

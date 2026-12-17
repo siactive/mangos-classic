@@ -33,6 +33,13 @@ enum AVTimers
 
     BG_AV_CAPTAIN_BUFF_FIRST_TIMER      = 180 * IN_MILLISECONDS,                 // 3 minutes after doors open
     BG_AV_CAPTAIN_BUFF_INTERVAL         = 120 * IN_MILLISECONDS,                 // every 2 minutes thereafter
+
+    BG_AV_ELEM_AUTO_START_TIMER         = 90 * IN_MILLISECONDS,                  // anti-stall escort auto-start after 200 turn-ins
+    BG_AV_ELEM_RITUAL_TIMEOUT           = 15 * MINUTE * IN_MILLISECONDS,         // max wait at summoning circle before reset
+    BG_AV_ELEM_ESCORT_RESET_TIMER       = 180 * IN_MILLISECONDS,                 // summoner respawn/retry cooldown after death or timeout
+    BG_AV_ELEM_ESCORT_MAX_TIME          = 20 * MINUTE * IN_MILLISECONDS,         // hard anti-deadlock cap on escort march
+    BG_AV_ELEM_STAGING_BASE_TIME        = 10 * MINUTE * IN_MILLISECONDS,         // base Field of Strife staging duration (scaled by QuotaScalePercent, floor 120s)
+    BG_AV_ELEM_POS_SYNC_INTERVAL        = 500,                                   // ms between POD position snapshot updates
 };
 
 enum AVGenericVariables
@@ -44,6 +51,7 @@ enum AVGenericVariables
     BG_AV_MAX_NODES                     = 15,
     BG_AV_MAX_TOWERS_PER_TEAM           = 4,
     BG_AV_MAX_WING_COMMANDERS           = 3,
+    BG_AV_MAX_ELEM_ACOLYTES             = 3,
     BG_AV_TEAMS_COUNT                   = PVP_TEAM_COUNT + 1,
 
     BG_AV_MAX_NODE_DISTANCE             = 25,              // distance in which players are still counted in range of a banner (for alliance towers this is calculated from the center of the tower)
@@ -69,6 +77,11 @@ enum AVGenericVariables
 
     BG_AV_KILL_GET_COMMANDER            = 1,               // for a safely returned wingcommander TODO implement it
     BG_AV_KILL_LIEUTENANT               = 1,               // 1x BHU for Lieutenant / Commander kill
+    BG_AV_KILL_ELEMENTAL_SUMMON         = 1,               // 1x BHU for completing Ivus/Lokholar summoning ritual
+    BG_AV_REP_ELEMENTAL_SUMMON          = 50,              // faction rep for summoning Ivus/Lokholar
+
+    BG_AV_EVENT_SUMMON_IVUS             = 7268,            // Event fired by spell 21648 on Circle of Calling (178670)
+    BG_AV_EVENT_SUMMON_LOKHOLAR         = 7060,            // Event fired by spell 21249 on Altar of Summoning (178465)
 
     // bonushonor at the end
     BG_AV_KILL_SURVIVING_TOWER          = 2,
@@ -105,6 +118,11 @@ enum AVSpells
     BG_AV_SPELL_GENERALS_WARCRY_1       = 28418,            // Armor Scrap Tier 1 (+10% dmg, 2m)
     BG_AV_SPELL_GENERALS_WARCRY_2       = 28419,            // Armor Scrap Tier 2 (+20% dmg, 2m)
     BG_AV_SPELL_GENERALS_WARCRY_3       = 28420,            // Armor Scrap Tier 3 (+30% dmg, 2m)
+
+    BG_AV_SPELL_RITUAL_CHANNEL          = 11206,            // Summoning ritual channel animation
+    BG_AV_SPELL_IVUS_TELEPORT_VISUAL    = 21649,            // Ivus Teleport Visual DND (safe dummy visual)
+    BG_AV_SPELL_LOKHOLAR_ICE_BLAST      = 15876,            // Lokholar spawn visual (do NOT cast 21287 which summons duplicate 13256)
+    BG_AV_SPELL_SWELL_OF_SOULS          = 21307,            // +20% scale, +75 AP, +10% speed, max 10 stacks on player kill
 };
 
 enum AVAreaTriggers
@@ -167,6 +185,10 @@ enum AVGameObjects
     // object entries: horde: 179064; horde contested: 179425
 
     BG_AV_GO_ROARING_FLAME              = 179065,           // fire trap which appears when a tower is destroyed
+
+    // elemental summoning rituals (GAMEOBJECT_TYPE_SUMMONING_RITUAL, data0=10)
+    BG_AV_GO_CIRCLE_OF_CALLING          = 178670,           // Alliance (Ivus, data1=21648 -> event 7268)
+    BG_AV_GO_ALTAR_OF_SUMMONING         = 178465,           // Horde (Lokholar, data1=21249 -> event 7060)
 };
 
 enum AVCreatures
@@ -208,7 +230,9 @@ enum AVCreatures
 
     // war-machine & epic AV NPCs
     BG_AV_NPC_ARCH_DRUID_RENFERAL       = 13442,
+    BG_AV_NPC_DRUID_OF_THE_GROVE        = 13443,
     BG_AV_NPC_PRIMALIST_THURLOGA        = 13236,
+    BG_AV_NPC_FROSTWOLF_SHAMAN          = 13284,
     BG_AV_NPC_IVUS_FOREST_LORD          = 13419,
     BG_AV_NPC_LOKHOLAR_ICE_LORD         = 13256,
 
@@ -548,6 +572,21 @@ enum AVEndYells
 
     YELL_SNIVVLE_MINE   = 10025,
     YELL_MORLOCH_MINE   = 10024,
+
+    // Verified broadcast_text IDs for Elemental Lords & Summoners
+    BCT_RENFERAL_ESCORT_START           = 8731,
+    BCT_RENFERAL_RITUAL_ARRIVE          = 8732,
+    BCT_RENFERAL_CHANNELING             = 8735,
+    BCT_IVUS_SPAWN                      = 8736,
+    BCT_IVUS_MARCH                      = 8737,
+    BCT_IVUS_BASE_ASSAULT               = 8739,
+
+    BCT_THURLOGA_ESCORT_START           = 8613,
+    BCT_THURLOGA_RITUAL_ARRIVE          = 8625,
+    BCT_THURLOGA_LOKHOLAR_ARRIVED       = 8626,
+    BCT_LOKHOLAR_SUMMON_YELL            = 8616,
+    BCT_LOKHOLAR_MARCH                  = 8617,
+    BCT_LOKHOLAR_KILL                   = 8618,
 };
 
 // alliance_control horde_control neutral_control
@@ -692,6 +731,14 @@ class BattleGroundAV : public BattleGround
         bool IsConditionFulfilled(Player const* source, uint32 conditionId, WorldObject const* conditionSource, uint32 conditionSourceType) override;
         bool CanPlayerDoMineQuest(uint32 gameobjectEntry, Team team) const;
 
+        // Phase 2 Elemental Boss State Machine hooks (called by battleground_av.cpp ScriptDevAI)
+        bool   StartElementalEscort(PvpTeamIndex team);
+        void   OnElementalSummonerArrived(PvpTeamIndex team);
+        void   OnElementalSummonerDied(PvpTeamIndex team);
+        void   OnElementalRitualComplete(PvpTeamIndex team);
+        void   OnElementalBossDied(PvpTeamIndex team);
+        uint32 GetSwellOfSoulsMode() const { return m_cfgSwellOfSoulsMode; }
+
         // Read-only SenseThreads-safe query API (POD/ObjectGuid snapshots updated on Map Update)
         bool             IsEpicAvMode() const;
         uint32           GetTeamQuestProgress(PvpTeamIndex team, uint8 slot) const;
@@ -701,6 +748,9 @@ class BattleGroundAV : public BattleGround
         ObjectGuid       GetElementalSummonerGuid(PvpTeamIndex team) const;
         ObjectGuid       GetElementalAltarGuid(PvpTeamIndex team) const;
         ObjectGuid       GetElementalBossGuid(PvpTeamIndex team) const;
+        void             GetElementalRitualPos(PvpTeamIndex team, float& x, float& y, float& z) const;
+        void             GetElementalSummonerPos(PvpTeamIndex team, float& x, float& y, float& z) const;
+        void             GetElementalBossPos(PvpTeamIndex team, float& x, float& y, float& z) const;
         AVWingCmdrState  GetWingCommanderState(PvpTeamIndex team, uint8 idx) const;
         ObjectGuid       GetWingCommanderGuid(PvpTeamIndex team, uint8 idx) const;
         ObjectGuid       GetActiveBeaconGuid(PvpTeamIndex team, uint8 idx) const;
@@ -740,6 +790,12 @@ class BattleGroundAV : public BattleGround
 
         // Herald announcements
         void DoSendYellToTeam(PvpTeamIndex teamIdx, int32 textId, uint8 nodeId, bool useNode = true, int32 mineLangId = 0);
+
+        // Elemental Boss state helpers
+        void UpdateElementalState(uint32 diff);
+        void DespawnElementalAltar(PvpTeamIndex team);
+        void ResetElementalTeamToHome(PvpTeamIndex team, bool respawnDead);
+        void SyncElementalPositions();
 
         uint32 m_teamQuestStatus[PVP_TEAM_COUNT][9];       // [x][y] x=team y=questcounter
 
@@ -794,8 +850,19 @@ class BattleGroundAV : public BattleGround
 
         AVElementalState m_elemState[PVP_TEAM_COUNT];
         ObjectGuid       m_elemSummonerGuid[PVP_TEAM_COUNT];
+        uint32           m_elemSummonerDbGuid[PVP_TEAM_COUNT];
+        ObjectGuid       m_elemAcolyteGuids[PVP_TEAM_COUNT][BG_AV_MAX_ELEM_ACOLYTES];
+        uint32           m_elemAcolyteDbGuids[PVP_TEAM_COUNT][BG_AV_MAX_ELEM_ACOLYTES];
         ObjectGuid       m_elemAltarGuid[PVP_TEAM_COUNT];
         ObjectGuid       m_elemBossGuid[PVP_TEAM_COUNT];
+        uint32           m_elemAutoStartTimer[PVP_TEAM_COUNT];
+        uint32           m_elemEscortTimeoutTimer[PVP_TEAM_COUNT];
+        uint32           m_elemRitualTimer[PVP_TEAM_COUNT];
+        uint32           m_elemResetTimer[PVP_TEAM_COUNT];
+        uint32           m_elemStagingTimer[PVP_TEAM_COUNT];
+        uint32           m_elemPosSyncTimer;
+        float            m_elemSummonerPos[PVP_TEAM_COUNT][3];
+        float            m_elemBossPos[PVP_TEAM_COUNT][3];
 
         AVWingCmdrState  m_wingCmdrState[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
         ObjectGuid       m_wingCmdrGuid[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS];
