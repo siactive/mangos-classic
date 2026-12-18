@@ -258,6 +258,8 @@ bool inline ConditionEntry::Evaluate(WorldObject const* target, Map const* map, 
         }
         case CONDITION_RACE_CLASS:
         {
+            if (target->IsCorpse())
+                return (!m_value1 || (static_cast<Corpse const*>(target)->getRaceMask() & m_value1)) && !m_value2;
             Unit const* unit = static_cast<Unit const*>(target);
             return ((!m_value1 || (unit->getRaceMask() & m_value1)) && (!m_value2 || (unit->getClassMask() & m_value2)));
         }

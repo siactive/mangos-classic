@@ -141,6 +141,10 @@ namespace
         { -499.53f, -204.61f, 57.45f, 0.40f }, // Horde Warmaster Garrick (13449)
     };
 
+    // Phase 4 Patch 1.5 verified spawn anchors (updated dynamically from spawned DB creatures in HandleCreatureCreate)
+    static AvElemPos const s_korrakDefaultPos     = { -207.50f, -120.50f, 78.65f, 5.40f };
+    static AvElemPos const s_zinfizzlexDefaultPos = { -154.95f, -220.11f, 16.62f, 4.20f };
+
     static uint32 const s_wcNpcEntry[PVP_TEAM_COUNT][BG_AV_MAX_WING_COMMANDERS] =
     {
         { BG_AV_NPC_WC_SLIDORE, BG_AV_NPC_WC_VIPORE, BG_AV_NPC_WC_ICHMAN },
@@ -237,12 +241,22 @@ BattleGroundAV::BattleGroundAV()
       m_cfgMinMatchTimeBeforeRushSec(0),
       m_captainBuffTimer(0),
       m_elemPosSyncTimer(BG_AV_ELEM_POS_SYNC_INTERVAL),
-      m_spellFocusSpawned(false)
+      m_spellFocusSpawned(false),
+      m_korrakDbGuid(0),
+      m_snowfallEverCaptured(false),
+      m_phase4SyncTimer(BG_AV_PHASE4_SYNC_INTERVAL)
 {
     m_startMessageIds[BG_STARTING_EVENT_FIRST]  = 0;
     m_startMessageIds[BG_STARTING_EVENT_SECOND] = LANG_BG_AV_START_ONE_MINUTE;
     m_startMessageIds[BG_STARTING_EVENT_THIRD]  = LANG_BG_AV_START_HALF_MINUTE;
     m_startMessageIds[BG_STARTING_EVENT_FOURTH] = LANG_BG_AV_HAS_BEGUN;
+
+    m_korrakPos[0] = s_korrakDefaultPos.x;
+    m_korrakPos[1] = s_korrakDefaultPos.y;
+    m_korrakPos[2] = s_korrakDefaultPos.z;
+    m_zinfizzlexPos[0] = s_zinfizzlexDefaultPos.x;
+    m_zinfizzlexPos[1] = s_zinfizzlexDefaultPos.y;
+    m_zinfizzlexPos[2] = s_zinfizzlexDefaultPos.z;
 
     for (uint8 i = 0; i < PVP_TEAM_COUNT; ++i)
     {
@@ -307,6 +321,21 @@ BattleGroundAV::BattleGroundAV()
             m_activeBeaconPos[i][w][1] = s_beaconFocusPos[i][w].y;
             m_activeBeaconPos[i][w][2] = s_beaconFocusPos[i][w].z;
         }
+
+        m_landmineCount[i] = 0;
+        for (uint8 m = 0; m < BG_AV_MAX_LANDMINES_PER_TEAM; ++m)
+        {
+            m_landminePos[i][m][0] = 0.0f;
+            m_landminePos[i][m][1] = 0.0f;
+            m_landminePos[i][m][2] = 0.0f;
+        }
+        m_shredderState[i] = SHREDDER_DISABLED;
+        m_shredderTimer[i] = 0;
+        m_shredderPos[i][0] = s_zinfizzlexDefaultPos.x;
+        m_shredderPos[i][1] = s_zinfizzlexDefaultPos.y;
+        m_shredderPos[i][2] = s_zinfizzlexDefaultPos.z;
+        m_rysonEyeDurationTimer[i] = 0;
+        m_rysonEyeCooldownTimer[i] = 0;
     }
 
     for (uint8 i = 0; i < BG_AV_MAX_MINES; ++i)
@@ -454,7 +483,15 @@ void BattleGroundAV::HandleKillUnit(Creature* creature, Player* killer)
                 ChangeMineOwner(BG_AV_COLDTOOTH_MINE_ID, GetTeamIndexByTeamId(killer->GetTeam()));
             break;
         case BG_AV_NPC_KORRAK_THE_BLOODRAGER:
-            m_korrakGuid.Clear();
+            OnKorrakDied(creature);
+            break;
+        case BG_AV_NPC_STORMPIKE_SHREDDER:
+            if (creature->GetObjectGuid() == m_shredderGuid[TEAM_INDEX_ALLIANCE])
+                OnShredderDied(TEAM_INDEX_ALLIANCE);
+            break;
+        case BG_AV_NPC_FROSTWOLF_SHREDDER:
+            if (creature->GetObjectGuid() == m_shredderGuid[TEAM_INDEX_HORDE])
+                OnShredderDied(TEAM_INDEX_HORDE);
             break;
         case BG_AV_NPC_ARCH_DRUID_RENFERAL:
             OnElementalSummonerDied(TEAM_INDEX_ALLIANCE);
@@ -637,7 +674,43 @@ void BattleGroundAV::HandleCreatureCreate(Creature* creature)
             break;
         case BG_AV_NPC_KORRAK_THE_BLOODRAGER:
             m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
-            m_korrakGuid = creature->GetObjectGuid();
+            if (creature->GetDbGuid())
+                m_korrakDbGuid = creature->GetDbGuid();
+            if (m_cfgKorrak)
+            {
+                if (m_snowfallEverCaptured)
+                {
+                    creature->SetRespawnDelay(RESPAWN_ONE_DAY);
+                    creature->ForcedDespawn();
+                    m_korrakGuid.Clear();
+                }
+                else
+                {
+                    m_korrakGuid = creature->GetObjectGuid();
+                    m_korrakPos[0] = creature->GetPositionX();
+                    m_korrakPos[1] = creature->GetPositionY();
+                    m_korrakPos[2] = creature->GetPositionZ();
+                    sLog.outBasic("[EpicAV] Korrak the Bloodrager (12159, dbGuid %u) spawned at Snowfall GY (%.1f, %.1f, %.1f).",
+                        m_korrakDbGuid, m_korrakPos[0], m_korrakPos[1], m_korrakPos[2]);
+                }
+            }
+            break;
+        case BG_AV_NPC_ZINFIZZLEX:
+            m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
+            if (m_cfgShredders)
+            {
+                m_zinfizzlexPos[0] = creature->GetPositionX();
+                m_zinfizzlexPos[1] = creature->GetPositionY();
+                m_zinfizzlexPos[2] = creature->GetPositionZ();
+                sLog.outBasic("[EpicAV] Master Engineer Zinfizzlex (13377) spawned at (%.1f, %.1f, %.1f).",
+                    m_zinfizzlexPos[0], m_zinfizzlexPos[1], m_zinfizzlexPos[2]);
+            }
+            break;
+        case BG_AV_NPC_SYNDICATE_MASTER_RYSON:
+            m_npcEntryGuidStore[entry] = creature->GetObjectGuid();
+            if (m_cfgSyndicate)
+                sLog.outBasic("[EpicAV] Syndicate Master Ryson (13151) spawned at (%.1f, %.1f, %.1f).",
+                    creature->GetPositionX(), creature->GetPositionY(), creature->GetPositionZ());
             break;
     }
 
@@ -1068,6 +1141,9 @@ void BattleGroundAV::Update(uint32 diff)
         UpdateElementalState(diff);
         UpdateWarMachineState(diff);
     }
+
+    if (m_cfgKorrak || m_cfgLandmines || m_cfgShredders || m_cfgSyndicate)
+        UpdatePhase4State(diff);
 }
 
 void BattleGroundAV::StartingEventOpenDoors()
@@ -1082,6 +1158,14 @@ void BattleGroundAV::StartingEventOpenDoors()
     {
         m_captainBuffTimer = BG_AV_CAPTAIN_BUFF_FIRST_TIMER;
         SpawnBeaconSpellFocuses();
+    }
+
+    if (Map* map = GetBgMap())
+    {
+        if (m_cfgKorrak)
+            map->LoadGrid(s_korrakDefaultPos.x, s_korrakDefaultPos.y);
+        if (m_cfgShredders)
+            map->LoadGrid(m_zinfizzlexPos[0], m_zinfizzlexPos[1]);
     }
 
     OpenDoorEvent(BG_EVENT_DOOR);
@@ -1258,6 +1342,27 @@ void BattleGroundAV::ProcessPlayerDestroyedPoint(AVNodeIds node)
 
         // setup graveyard to new team
         GetBgMap()->GetGraveyardManager().SetGraveYardLinkTeam(avNodeDefaults[node].graveyardId, BG_AV_ZONE_MAIN, GetTeamIdByTeamIndex(ownerTeamIdx));
+
+        // Phase 4: once Snowfall GY is captured by either faction, Korrak never respawns for the rest of the match
+        if (node == BG_AV_NODES_SNOWFALL_GRAVE && !m_snowfallEverCaptured)
+        {
+            m_snowfallEverCaptured = true;
+            if (m_cfgKorrak)
+            {
+                if (Map* map = GetBgMap())
+                {
+                    if (!m_korrakGuid.IsEmpty())
+                    {
+                        if (Creature* korrak = map->GetCreature(m_korrakGuid))
+                            korrak->SetRespawnDelay(RESPAWN_ONE_DAY);
+                    }
+                    if (m_korrakDbGuid)
+                        map->GetSpawnManager().RespawnCreature(m_korrakDbGuid, RESPAWN_ONE_DAY);
+                }
+                sLog.outBasic("[EpicAV] Snowfall GY captured by %s -> Korrak respawn locked out for remainder of match.",
+                    ownerTeam == ALLIANCE ? "Alliance" : "Horde");
+            }
+        }
     }
 }
 
@@ -1591,6 +1696,15 @@ void BattleGroundAV::Reset()
     m_elemPosSyncTimer = BG_AV_ELEM_POS_SYNC_INTERVAL;
     m_spellFocusSpawned = false;
     m_korrakGuid.Clear();
+    m_korrakDbGuid = 0;
+    m_korrakPos[0] = s_korrakDefaultPos.x;
+    m_korrakPos[1] = s_korrakDefaultPos.y;
+    m_korrakPos[2] = s_korrakDefaultPos.z;
+    m_snowfallEverCaptured = false;
+    m_zinfizzlexPos[0] = s_zinfizzlexDefaultPos.x;
+    m_zinfizzlexPos[1] = s_zinfizzlexDefaultPos.y;
+    m_zinfizzlexPos[2] = s_zinfizzlexDefaultPos.z;
+    m_phase4SyncTimer = BG_AV_PHASE4_SYNC_INTERVAL;
 
     // set the reputation and honor variables:
     bool isBgWeekend = BattleGroundMgr::IsBgWeekend(GetTypeId());
@@ -1708,6 +1822,24 @@ void BattleGroundAV::Reset()
             m_activeBeaconPos[i][w][1] = s_beaconFocusPos[i][w].y;
             m_activeBeaconPos[i][w][2] = s_beaconFocusPos[i][w].z;
         }
+
+        m_landmineCount[i] = 0;
+        for (uint8 m = 0; m < BG_AV_MAX_LANDMINES_PER_TEAM; ++m)
+        {
+            m_landmineGuids[i][m].Clear();
+            m_landminePos[i][m][0] = 0.0f;
+            m_landminePos[i][m][1] = 0.0f;
+            m_landminePos[i][m][2] = 0.0f;
+        }
+        m_shredderState[i] = m_cfgShredders ? SHREDDER_READY : SHREDDER_DISABLED;
+        m_shredderGuid[i].Clear();
+        m_shredderTimer[i] = 0;
+        m_shredderPos[i][0] = s_zinfizzlexDefaultPos.x;
+        m_shredderPos[i][1] = s_zinfizzlexDefaultPos.y;
+        m_shredderPos[i][2] = s_zinfizzlexDefaultPos.z;
+        m_rysonEyeGuid[i].Clear();
+        m_rysonEyeDurationTimer[i] = 0;
+        m_rysonEyeCooldownTimer[i] = 0;
     }
 
     // initialize mine variables and active events
@@ -1730,6 +1862,13 @@ void BattleGroundAV::Reset()
     for (uint8 i = BG_AV_NODES_DUNBALDAR_SOUTH; i < BG_AV_MAX_NODES; ++i)  // towers
         m_activeEvents[BG_AV_MARSHAL_A_SOUTH + i - BG_AV_NODES_DUNBALDAR_SOUTH] = 0;
 
+    // Phase 4 Patch 1.5 config-gated battleground_events buckets (explicitly initialized before DB load)
+    m_activeEvents[BG_AV_EVENT_KORRAK]        = m_cfgKorrak ? 0 : BG_EVENT_NONE;
+    m_activeEvents[BG_AV_EVENT_LANDMINES]     = m_cfgLandmines ? 0 : BG_EVENT_NONE;
+    m_activeEvents[BG_AV_EVENT_SHREDDERS]     = m_cfgShredders ? 0 : BG_EVENT_NONE;
+    m_activeEvents[BG_AV_EVENT_SYNDICATE]     = m_cfgSyndicate ? 0 : BG_EVENT_NONE;
+    m_activeEvents[BG_AV_EVENT_DENSE_PATROLS] = (m_cfgClassicMode >= 2) ? 0 : BG_EVENT_NONE;
+
     // initialize all nodes
     for (uint8 i = 0; i < BG_AV_MAX_NODES; ++i)
         InitializeNode(AVNodeIds(i));
@@ -1740,9 +1879,10 @@ void BattleGroundAV::Reset()
 
     m_mineYellTimer = BG_AV_MINE_YELL;
 
-    sLog.outBasic("BattleGroundAV::Reset: ClassicMode=%u Reinforcements=%u CapTime=%us WarMachine=%u NpcMult=%.2f QuotaScale=%u%% SwellMode=%u",
+    sLog.outBasic("BattleGroundAV::Reset: ClassicMode=%u Reinforcements=%u CapTime=%us WarMachine=%u Korrak=%u Landmines=%u Shredders=%u Syndicate=%u Trophies=%u NpcMult=%.2f QuotaScale=%u%% SwellMode=%u",
         m_cfgClassicMode, uint32(m_cfgReinforcements), m_cfgCapTimeMs / IN_MILLISECONDS,
-        uint32(m_cfgWarMachine), m_cfgNpcStrengthMult, m_cfgQuotaScale, m_cfgSwellOfSoulsMode);
+        uint32(m_cfgWarMachine), uint32(m_cfgKorrak), uint32(m_cfgLandmines), uint32(m_cfgShredders),
+        uint32(m_cfgSyndicate), uint32(m_cfgRacialTrophies), m_cfgNpcStrengthMult, m_cfgQuotaScale, m_cfgSwellOfSoulsMode);
 }
 
 // Handle battleground yells
@@ -1812,6 +1952,8 @@ bool BattleGroundAV::IsConditionFulfilled(Player const* source, uint32 condition
             return m_cavalryState[teamIdx] == CAV_READY;
         case AV_COND_GROUND_ASSAULT_READY:
             return m_groundAssaultState[teamIdx] == GA_READY;
+        case AV_COND_RACIAL_TROPHIES_ENABLED:
+            return m_cfgRacialTrophies;
         default:
             return false;
     }
@@ -3531,6 +3673,481 @@ PvpTeamIndex BattleGroundAV::GetMineOwner(AVMineIds mine) const
 ObjectGuid BattleGroundAV::GetKorrakGuid() const
 {
     return m_korrakGuid;
+}
+
+void BattleGroundAV::GetKorrakPos(float& x, float& y, float& z) const
+{
+    x = m_korrakPos[0];
+    y = m_korrakPos[1];
+    z = m_korrakPos[2];
+}
+
+bool BattleGroundAV::IsKorrakEnabled() const
+{
+    return m_cfgKorrak;
+}
+
+bool BattleGroundAV::IsLandminesEnabled() const
+{
+    return m_cfgLandmines;
+}
+
+bool BattleGroundAV::IsShreddersEnabled() const
+{
+    return m_cfgShredders;
+}
+
+bool BattleGroundAV::IsSyndicateEnabled() const
+{
+    return m_cfgSyndicate;
+}
+
+bool BattleGroundAV::IsRacialTrophiesEnabled() const
+{
+    return m_cfgRacialTrophies;
+}
+
+uint8 BattleGroundAV::GetActiveLandmineCount(PvpTeamIndex ownerTeam) const
+{
+    if (ownerTeam >= PVP_TEAM_COUNT)
+        return 0;
+    return m_landmineCount[ownerTeam];
+}
+
+bool BattleGroundAV::GetActiveLandminePos(PvpTeamIndex ownerTeam, uint8 idx, float& x, float& y, float& z) const
+{
+    if (ownerTeam >= PVP_TEAM_COUNT || idx >= m_landmineCount[ownerTeam] || idx >= BG_AV_MAX_LANDMINES_PER_TEAM)
+    {
+        x = y = z = 0.0f;
+        return false;
+    }
+    x = m_landminePos[ownerTeam][idx][0];
+    y = m_landminePos[ownerTeam][idx][1];
+    z = m_landminePos[ownerTeam][idx][2];
+    return true;
+}
+
+AVShredderState BattleGroundAV::GetShredderState(PvpTeamIndex team) const
+{
+    if (team >= PVP_TEAM_COUNT)
+        return SHREDDER_DISABLED;
+    return m_shredderState[team];
+}
+
+ObjectGuid BattleGroundAV::GetShredderGuid(PvpTeamIndex team) const
+{
+    if (team >= PVP_TEAM_COUNT)
+        return ObjectGuid();
+    return m_shredderGuid[team];
+}
+
+void BattleGroundAV::GetShredderPos(PvpTeamIndex team, float& x, float& y, float& z) const
+{
+    if (team >= PVP_TEAM_COUNT)
+    {
+        x = y = z = 0.0f;
+        return;
+    }
+    x = m_shredderPos[team][0];
+    y = m_shredderPos[team][1];
+    z = m_shredderPos[team][2];
+}
+
+void BattleGroundAV::GetZinfizzlexPos(float& x, float& y, float& z) const
+{
+    x = m_zinfizzlexPos[0];
+    y = m_zinfizzlexPos[1];
+    z = m_zinfizzlexPos[2];
+}
+
+void BattleGroundAV::OnKorrakDied(Creature* korrak)
+{
+    bool const firstNotify = !m_korrakGuid.IsEmpty();
+    m_korrakGuid.Clear();
+
+    bool const snowfallClaimed = m_snowfallEverCaptured ||
+        m_nodes[BG_AV_NODES_SNOWFALL_GRAVE].totalOwner != TEAM_INDEX_NEUTRAL;
+
+    if (snowfallClaimed)
+    {
+        if (korrak)
+        {
+            korrak->SetRespawnDelay(RESPAWN_ONE_DAY);
+            korrak->SetRespawnTime(RESPAWN_ONE_DAY);
+        }
+        if (m_korrakDbGuid && GetBgMap())
+            GetBgMap()->GetSpawnManager().RespawnCreature(m_korrakDbGuid, RESPAWN_ONE_DAY);
+    }
+
+    if (firstNotify)
+    {
+        sLog.outBasic("[EpicAV] Korrak the Bloodrager (12159) slain (SnowfallClaimed=%u -> %s).",
+            uint32(snowfallClaimed), snowfallClaimed ? "respawn locked out" : "25m neutral respawn active");
+    }
+}
+
+bool BattleGroundAV::PlantAvLandmine(PvpTeamIndex team, float x, float y, float z)
+{
+    if (team >= PVP_TEAM_COUNT || !m_cfgLandmines || GetStatus() != STATUS_IN_PROGRESS)
+        return false;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return false;
+
+    // Compact expired/detonated mines first so the 8/side cap is exact
+    uint8 writeIdx = 0;
+    for (uint8 i = 0; i < m_landmineCount[team] && i < BG_AV_MAX_LANDMINES_PER_TEAM; ++i)
+    {
+        GameObject* existing = map->GetGameObject(m_landmineGuids[team][i]);
+        if (existing && existing->IsInWorld() && existing->IsSpawned() && existing->GetLootState() != GO_JUST_DEACTIVATED)
+        {
+            if (writeIdx != i)
+            {
+                m_landmineGuids[team][writeIdx] = m_landmineGuids[team][i];
+                m_landminePos[team][writeIdx][0] = m_landminePos[team][i][0];
+                m_landminePos[team][writeIdx][1] = m_landminePos[team][i][1];
+                m_landminePos[team][writeIdx][2] = m_landminePos[team][i][2];
+            }
+            ++writeIdx;
+        }
+    }
+    for (uint8 i = writeIdx; i < BG_AV_MAX_LANDMINES_PER_TEAM; ++i)
+        m_landmineGuids[team][i].Clear();
+    m_landmineCount[team] = writeIdx;
+
+    if (m_landmineCount[team] >= BG_AV_MAX_LANDMINES_PER_TEAM)
+    {
+        sLog.outDetail("[EpicAV] %s Landmine plant skipped: at cap (%u/%u).",
+            team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", uint32(m_landmineCount[team]), uint32(BG_AV_MAX_LANDMINES_PER_TEAM));
+        return false;
+    }
+
+    // Enforce >= 12y spacing between same-team mines so they don't stack
+    for (uint8 i = 0; i < m_landmineCount[team]; ++i)
+    {
+        float const dx = x - m_landminePos[team][i][0];
+        float const dy = y - m_landminePos[team][i][1];
+        if (dx * dx + dy * dy < 12.0f * 12.0f)
+            return false;
+    }
+
+    uint32 const goEntry = (team == TEAM_INDEX_ALLIANCE) ? BG_AV_GO_STORMPIKE_LANDMINE : BG_AV_GO_FROSTWOLF_LANDMINE;
+    uint32 const faction = (team == TEAM_INDEX_ALLIANCE) ? 1216 : 1214;
+    float const groundZ = ResolveAvGroundZ(map, x, y, z);
+
+    GameObject* mine = new GameObject;
+    uint32 const lowGuid = map->GenerateLocalLowGuid(HIGHGUID_GAMEOBJECT, goEntry);
+    if (!mine->Create(0, lowGuid, goEntry, map, x, y, groundZ, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, GO_ANIMPROGRESS_DEFAULT, GO_STATE_READY))
+    {
+        delete mine;
+        sLog.outError("[EpicAV] PlantAvLandmine: failed to create GO %u.", goEntry);
+        return false;
+    }
+
+    // Unowned + explicit team faction + SetSpellId(0) (sets m_spawnedByDefault=false):
+    // persists across Mine Layer death, hides from enemies, auto-deletes on 1 charge or 10m expiry, zero friendly fire.
+    mine->SetFaction(faction);
+    mine->SetSpellId(0);
+    mine->SetRespawnTime(BG_AV_LANDMINE_LIFETIME_SEC);
+    mine->SetLootState(GO_READY);
+    map->Add(mine);
+    mine->AIM_Initialize();
+
+    uint8 const slot = m_landmineCount[team]++;
+    m_landmineGuids[team][slot] = mine->GetObjectGuid();
+    m_landminePos[team][slot][0] = x;
+    m_landminePos[team][slot][1] = y;
+    m_landminePos[team][slot][2] = groundZ;
+
+    sLog.outBasic("[EpicAV] %s Landmine (%u) planted at (%.1f, %.1f, %.1f) -> active %u/%u.",
+        team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", goEntry, x, y, groundZ,
+        uint32(m_landmineCount[team]), uint32(BG_AV_MAX_LANDMINES_PER_TEAM));
+    return true;
+}
+
+bool BattleGroundAV::SpawnAssaultShredder(PvpTeamIndex team, Player* summoner)
+{
+    if (team >= PVP_TEAM_COUNT || !m_cfgShredders || GetStatus() != STATUS_IN_PROGRESS || m_shredderState[team] != SHREDDER_READY)
+        return false;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return false;
+
+    uint32 const entry = (team == TEAM_INDEX_ALLIANCE) ? BG_AV_NPC_STORMPIKE_SHREDDER : BG_AV_NPC_FROSTWOLF_SHREDDER;
+    uint32 const faction = (team == TEAM_INDEX_ALLIANCE) ? 1216 : 1214;
+    float const sx = m_zinfizzlexPos[0] + (team == TEAM_INDEX_ALLIANCE ? -3.0f : 3.0f);
+    float const sy = m_zinfizzlexPos[1] - 3.0f;
+    float const sz = ResolveAvGroundZ(map, sx, sy, m_zinfizzlexPos[2]);
+    float const orient = (team == TEAM_INDEX_ALLIANCE) ? 3.14f : 0.0f;
+
+    map->LoadGrid(sx, sy);
+
+    TempSpawnSettings settings(nullptr, entry, sx, sy, sz, orient, TEMPSPAWN_DEAD_DESPAWN, 0, true);
+    Creature* shredder = WorldObject::SummonCreature(settings, map);
+    if (!shredder)
+    {
+        sLog.outError("[EpicAV] SpawnAssaultShredder: failed to summon entry %u.", entry);
+        return false;
+    }
+
+    shredder->SetFactionTemporary(faction, TEMPFACTION_NONE);
+    shredder->SetActiveObjectState(true);
+    shredder->SetWalk(false);
+
+    m_shredderGuid[team] = shredder->GetObjectGuid();
+    m_shredderState[team] = SHREDDER_ACTIVE;
+    m_shredderTimer[team] = BG_AV_SHREDDER_MAX_TIME;
+    m_shredderPos[team][0] = sx;
+    m_shredderPos[team][1] = sy;
+    m_shredderPos[team][2] = sz;
+
+    if (Creature* zin = GetSingleCreatureFromStorage(BG_AV_NPC_ZINFIZZLEX, true))
+        if (zin->IsAlive())
+            SendBcdToAll(BCT_ZINFIZZLEX_SHREDDER, CHAT_MSG_MONSTER_SAY, zin);
+
+    PlaySoundToAll(team == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+
+    sLog.outBasic("[EpicAV] %s Shredder (%u) deployed by %s at (%.1f, %.1f, %.1f) -> SHREDDER_ACTIVE (10m max).",
+        team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", entry, summoner ? summoner->GetName() : "unknown", sx, sy, sz);
+    return true;
+}
+
+void BattleGroundAV::CleanupShredder(PvpTeamIndex team, bool enterCooldown)
+{
+    if (team >= PVP_TEAM_COUNT)
+        return;
+
+    if (!m_shredderGuid[team].IsEmpty())
+    {
+        if (Map* map = GetBgMap())
+        {
+            if (Creature* shredder = map->GetCreature(m_shredderGuid[team]))
+            {
+                shredder->SetActiveObjectState(false);
+                if (shredder->IsAlive())
+                    shredder->ForcedDespawn();
+            }
+        }
+        m_shredderGuid[team].Clear();
+    }
+
+    m_shredderPos[team][0] = m_zinfizzlexPos[0];
+    m_shredderPos[team][1] = m_zinfizzlexPos[1];
+    m_shredderPos[team][2] = m_zinfizzlexPos[2];
+
+    if (enterCooldown && m_cfgShredders)
+    {
+        m_shredderState[team] = SHREDDER_COOLDOWN;
+        m_shredderTimer[team] = BG_AV_SHREDDER_COOLDOWN_TIMER;
+        sLog.outBasic("[EpicAV] %s Shredder state: SHREDDER_ACTIVE -> SHREDDER_COOLDOWN (10m).",
+            team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde");
+    }
+    else
+    {
+        m_shredderState[team] = m_cfgShredders ? SHREDDER_READY : SHREDDER_DISABLED;
+        m_shredderTimer[team] = 0;
+    }
+}
+
+void BattleGroundAV::OnShredderDied(PvpTeamIndex team)
+{
+    if (team >= PVP_TEAM_COUNT || m_shredderState[team] != SHREDDER_ACTIVE)
+        return;
+
+    sLog.outBasic("[EpicAV] %s Shredder destroyed in combat.", team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde");
+    CleanupShredder(team, true);
+}
+
+bool BattleGroundAV::OnRysonEyeActivated(PvpTeamIndex team, WorldObject* source)
+{
+    if (team >= PVP_TEAM_COUNT || !m_cfgSyndicate || GetStatus() != STATUS_IN_PROGRESS)
+        return false;
+
+    if (m_rysonEyeCooldownTimer[team] > 0)
+        return false;
+
+    Map* map = GetBgMap();
+    if (!map)
+        return false;
+
+    // Despawn any previous Eye visual for this team
+    if (!m_rysonEyeGuid[team].IsEmpty())
+    {
+        if (Creature* oldEye = map->GetCreature(m_rysonEyeGuid[team]))
+        {
+            oldEye->SetActiveObjectState(false);
+            oldEye->ForcedDespawn();
+        }
+        m_rysonEyeGuid[team].Clear();
+    }
+
+    float const ex = source ? source->GetPositionX() : s_korrakDefaultPos.x;
+    float const ey = source ? source->GetPositionY() : s_korrakDefaultPos.y;
+    float const ez = (source ? source->GetPositionZ() : s_korrakDefaultPos.z) + 12.0f;
+
+    TempSpawnSettings settings(nullptr, BG_AV_NPC_RYSON_EYE_IN_THE_SKY, ex, ey, ez, 0.0f, TEMPSPAWN_TIMED_DESPAWN, BG_AV_RYSON_EYE_DURATION_TIMER, true);
+    if (Creature* eye = WorldObject::SummonCreature(settings, map))
+    {
+        eye->SetLevitate(true);
+        eye->SetActiveObjectState(true);
+        m_rysonEyeGuid[team] = eye->GetObjectGuid();
+    }
+
+    Team const teamId = GetTeamIdByTeamIndex(team);
+    CastSpellOnTeam(BG_AV_SPELL_RYSON_ALL_SEEING_EYE, teamId);
+    PlaySoundToAll(team == TEAM_INDEX_ALLIANCE ? BG_AV_SOUND_ALLIANCE_GOOD : BG_AV_SOUND_HORDE_GOOD);
+
+    m_rysonEyeDurationTimer[team] = BG_AV_RYSON_EYE_DURATION_TIMER;
+    m_rysonEyeCooldownTimer[team] = BG_AV_RYSON_EYE_COOLDOWN_TIMER;
+
+    sLog.outBasic("[EpicAV] %s activated Ryson's All Seeing Eye (13221 at %.1f, %.1f, %.1f + spell 21403, 5m duration, 5m CD).",
+        team == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", ex, ey, ez);
+    return true;
+}
+
+void BattleGroundAV::SyncPhase4State()
+{
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    if (m_cfgKorrak && !m_korrakGuid.IsEmpty())
+    {
+        Creature* korrak = map->GetCreature(m_korrakGuid);
+        if (korrak && korrak->IsInWorld() && korrak->IsAlive())
+        {
+            m_korrakPos[0] = korrak->GetPositionX();
+            m_korrakPos[1] = korrak->GetPositionY();
+            m_korrakPos[2] = korrak->GetPositionZ();
+        }
+        else
+        {
+            m_korrakGuid.Clear();
+        }
+    }
+
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+    {
+        if (m_cfgLandmines && m_landmineCount[t] > 0)
+        {
+            uint8 writeIdx = 0;
+            for (uint8 i = 0; i < m_landmineCount[t] && i < BG_AV_MAX_LANDMINES_PER_TEAM; ++i)
+            {
+                GameObject* mine = map->GetGameObject(m_landmineGuids[t][i]);
+                if (mine && mine->IsInWorld() && mine->IsSpawned() && mine->GetLootState() != GO_JUST_DEACTIVATED)
+                {
+                    if (writeIdx != i)
+                    {
+                        m_landmineGuids[t][writeIdx] = m_landmineGuids[t][i];
+                        m_landminePos[t][writeIdx][0] = m_landminePos[t][i][0];
+                        m_landminePos[t][writeIdx][1] = m_landminePos[t][i][1];
+                        m_landminePos[t][writeIdx][2] = m_landminePos[t][i][2];
+                    }
+                    ++writeIdx;
+                }
+            }
+            for (uint8 i = writeIdx; i < BG_AV_MAX_LANDMINES_PER_TEAM; ++i)
+                m_landmineGuids[t][i].Clear();
+            m_landmineCount[t] = writeIdx;
+        }
+
+        if (m_cfgShredders && m_shredderState[t] == SHREDDER_ACTIVE)
+        {
+            if (Creature* shredder = map->GetCreature(m_shredderGuid[t]))
+            {
+                if (shredder->IsAlive())
+                {
+                    m_shredderPos[t][0] = shredder->GetPositionX();
+                    m_shredderPos[t][1] = shredder->GetPositionY();
+                    m_shredderPos[t][2] = shredder->GetPositionZ();
+                }
+            }
+        }
+    }
+}
+
+void BattleGroundAV::UpdatePhase4State(uint32 diff)
+{
+    Map* map = GetBgMap();
+    if (!map)
+        return;
+
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+    {
+        PvpTeamIndex const team = PvpTeamIndex(t);
+
+        if (m_cfgShredders)
+        {
+            if (m_shredderState[t] == SHREDDER_ACTIVE)
+            {
+                Creature* shredder = map->GetCreature(m_shredderGuid[t]);
+                if (!shredder || !shredder->IsAlive())
+                {
+                    CleanupShredder(team, true);
+                }
+                else if (m_shredderTimer[t] <= diff)
+                {
+                    sLog.outBasic("[EpicAV] %s Shredder hit 10m max lifetime -> despawning.",
+                        t == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde");
+                    CleanupShredder(team, true);
+                }
+                else
+                    m_shredderTimer[t] -= diff;
+            }
+            else if (m_shredderState[t] == SHREDDER_COOLDOWN)
+            {
+                if (m_shredderTimer[t] <= diff)
+                {
+                    m_shredderTimer[t] = 0;
+                    m_shredderState[t] = SHREDDER_READY;
+                    sLog.outBasic("[EpicAV] %s Shredder cooldown finished -> SHREDDER_READY.",
+                        t == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde");
+                }
+                else
+                    m_shredderTimer[t] -= diff;
+            }
+        }
+
+        if (m_cfgSyndicate)
+        {
+            if (m_rysonEyeDurationTimer[t])
+            {
+                if (m_rysonEyeDurationTimer[t] <= diff)
+                {
+                    m_rysonEyeDurationTimer[t] = 0;
+                    if (!m_rysonEyeGuid[t].IsEmpty())
+                    {
+                        if (Creature* eye = map->GetCreature(m_rysonEyeGuid[t]))
+                        {
+                            eye->SetActiveObjectState(false);
+                            eye->ForcedDespawn();
+                        }
+                        m_rysonEyeGuid[t].Clear();
+                    }
+                }
+                else
+                    m_rysonEyeDurationTimer[t] -= diff;
+            }
+
+            if (m_rysonEyeCooldownTimer[t])
+            {
+                if (m_rysonEyeCooldownTimer[t] <= diff)
+                    m_rysonEyeCooldownTimer[t] = 0;
+                else
+                    m_rysonEyeCooldownTimer[t] -= diff;
+            }
+        }
+    }
+
+    if (m_phase4SyncTimer <= diff)
+    {
+        m_phase4SyncTimer = BG_AV_PHASE4_SYNC_INTERVAL;
+        SyncPhase4State();
+    }
+    else
+        m_phase4SyncTimer -= diff;
 }
 
 PvpTeamIndex BattleGroundAV::GetNodeOwner(AVNodeIds node) const

@@ -29,6 +29,7 @@ EndScriptData */
 #include "Grids/GridNotifiers.h"
 #include "Grids/GridNotifiersImpl.h"
 #include "Spells/SpellAuras.h"
+#include "Server/WorldSession.h"
 #include "Log/Log.h"
 
 #include <cmath>
@@ -2671,6 +2672,874 @@ bool ProcessEventId_event_av_beacon_plant(uint32 uiEventId, Object* pSource, Obj
     return av->OnBeaconPlanted(team, idx, caster);
 }
 
+/*######
+## Phase 4: Patch 1.5 Mode (Korrak, Winterax, Mine Layers, Zinfizzlex, Shredders, Syndicate/Ryson)
+######*/
+
+namespace
+{
+    enum AvPhase4Spells
+    {
+        // Korrak the Bloodrager (12159) & Winterax Trolls (100% verified Classic 1.12 IDs)
+        SPELL_AV_CLEAVE                 = 15284,
+        SPELL_AV_MORTAL_STRIKE          = 16856,
+        SPELL_AV_ENRAGE                 = 8269,
+        SPELL_AV_HEALING_WAVE           = 15982,
+        SPELL_AV_FLAME_SHOCK            = 15616,
+        SPELL_AV_LIGHTNING_BOLT         = 15234,
+        SPELL_AV_SHADOW_BOLT            = 12739,
+        SPELL_AV_FROST_SHOCK            = 19133,
+        SPELL_AV_FROSTBOLT              = 21369,
+        SPELL_AV_FROST_NOVA             = 14907,
+    };
+}
+
+/*######
+## boss_av_korrak (12159 Korrak the Bloodrager)
+######*/
+
+struct boss_av_korrakAI : public ScriptedAI
+{
+    explicit boss_av_korrakAI(Creature* pCreature)
+        : ScriptedAI(pCreature),
+          m_homeX(pCreature->GetPositionX()),
+          m_homeY(pCreature->GetPositionY()),
+          m_homeZ(pCreature->GetPositionZ()),
+          m_cleaveTimer(6000),
+          m_mortalStrikeTimer(9000),
+          m_requiemTimer(18000),
+          m_enrageTimer(25000),
+          m_leashTimer(1500),
+          m_enraged(false)
+    {
+    }
+
+    void Reset() override
+    {
+        m_cleaveTimer = 6000;
+        m_mortalStrikeTimer = 9000;
+        m_requiemTimer = 18000;
+        m_enrageTimer = 25000;
+        m_leashTimer = 1500;
+        m_enraged = false;
+    }
+
+    void Aggro(Unit* /*pWho*/) override
+    {
+        if (BattleGroundAV* av = GetAV(m_creature))
+            av->SendBcdToAll(BCT_KORRAK_AGGRO, CHAT_MSG_MONSTER_YELL, m_creature);
+        else
+            DoBroadcastText(BCT_KORRAK_AGGRO, m_creature);
+    }
+
+    void JustDied(Unit* /*pKiller*/) override
+    {
+        if (BattleGroundAV* av = GetAV(m_creature))
+            av->OnKorrakDied(m_creature);
+    }
+
+    void UpdateAI(const uint32 uiDiff) override
+    {
+        if (!m_creature->SelectHostileTarget() || !m_creature->GetVictim())
+            return;
+
+        // 45y Snowfall plateau leash so Korrak cannot be kited off the hilltop
+        if (m_leashTimer <= uiDiff)
+        {
+            m_leashTimer = 1500;
+            if (m_creature->GetDistance(m_homeX, m_homeY, m_homeZ) > 45.0f)
+            {
+                EnterEvadeMode();
+                return;
+            }
+        }
+        else
+            m_leashTimer -= uiDiff;
+
+        if (m_requiemTimer <= uiDiff)
+        {
+            if (DoCastSpellIfCan(m_creature, BG_AV_SPELL_KORRAK_REQUIEM) == CAST_OK)
+                m_requiemTimer = 65000;
+        }
+        else
+            m_requiemTimer -= uiDiff;
+
+        if (!m_enraged && m_creature->GetHealthPercent() <= 35.0f)
+        {
+            if (DoCastSpellIfCan(m_creature, SPELL_AV_ENRAGE) == CAST_OK)
+                m_enraged = true;
+        }
+        else if (m_enrageTimer <= uiDiff)
+        {
+            if (DoCastSpellIfCan(m_creature, SPELL_AV_ENRAGE) == CAST_OK)
+                m_enrageTimer = urand(35000, 45000);
+        }
+        else
+            m_enrageTimer -= uiDiff;
+
+        if (m_mortalStrikeTimer <= uiDiff)
+        {
+            if (DoCastSpellIfCan(m_creature->GetVictim(), SPELL_AV_MORTAL_STRIKE) == CAST_OK)
+                m_mortalStrikeTimer = urand(10000, 14000);
+        }
+        else
+            m_mortalStrikeTimer -= uiDiff;
+
+        if (m_cleaveTimer <= uiDiff)
+        {
+            if (DoCastSpellIfCan(m_creature->GetVictim(), SPELL_AV_CLEAVE) == CAST_OK)
+                m_cleaveTimer = urand(6000, 9000);
+        }
+        else
+            m_cleaveTimer -= uiDiff;
+
+        DoMeleeAttackIfReady();
+    }
+
+    float  m_homeX;
+    float  m_homeY;
+    float  m_homeZ;
+    uint32 m_cleaveTimer;
+    uint32 m_mortalStrikeTimer;
+    uint32 m_requiemTimer;
+    uint32 m_enrageTimer;
+    uint32 m_leashTimer;
+    bool   m_enraged;
+};
+
+/*######
+## npc_av_winterax_troll (10984, 11679, 12156, 12157, 13956, 13957)
+######*/
+
+struct npc_av_winterax_trollAI : public ScriptedAI
+{
+    explicit npc_av_winterax_trollAI(Creature* pCreature)
+        : ScriptedAI(pCreature),
+          m_homeX(pCreature->GetPositionX()),
+          m_homeY(pCreature->GetPositionY()),
+          m_homeZ(pCreature->GetPositionZ()),
+          m_primaryTimer(4000),
+          m_secondaryTimer(10000),
+          m_leashTimer(1500),
+          m_enraged(false)
+    {
+    }
+
+    void Reset() override
+    {
+        m_primaryTimer = urand(3000, 6000);
+        m_secondaryTimer = urand(9000, 14000);
+        m_leashTimer = 1500;
+        m_enraged = false;
+    }
+
+    void UpdateAI(const uint32 uiDiff) override
+    {
+        if (!m_creature->SelectHostileTarget() || !m_creature->GetVictim())
+            return;
+
+        if (m_leashTimer <= uiDiff)
+        {
+            m_leashTimer = 1500;
+            if (m_creature->GetDistance(m_homeX, m_homeY, m_homeZ) > 45.0f)
+            {
+                EnterEvadeMode();
+                return;
+            }
+        }
+        else
+            m_leashTimer -= uiDiff;
+
+        Unit* victim = m_creature->GetVictim();
+        switch (m_creature->GetEntry())
+        {
+            case BG_AV_NPC_WINTERAX_WITCH_DOCTOR:
+            {
+                if (m_secondaryTimer <= uiDiff && m_creature->GetHealthPercent() <= 65.0f)
+                {
+                    if (DoCastSpellIfCan(m_creature, SPELL_AV_HEALING_WAVE) == CAST_OK)
+                        m_secondaryTimer = urand(12000, 16000);
+                }
+                else if (m_secondaryTimer > uiDiff)
+                    m_secondaryTimer -= uiDiff;
+
+                if (m_primaryTimer <= uiDiff)
+                {
+                    uint32 const spellId = urand(0, 1) ? SPELL_AV_FLAME_SHOCK : SPELL_AV_LIGHTNING_BOLT;
+                    if (DoCastSpellIfCan(victim, spellId) == CAST_OK)
+                        m_primaryTimer = urand(5000, 8000);
+                }
+                else
+                    m_primaryTimer -= uiDiff;
+                break;
+            }
+            case BG_AV_NPC_WINTERAX_SHADOW_HUNTER:
+            {
+                if (m_secondaryTimer <= uiDiff && m_creature->GetHealthPercent() <= 55.0f)
+                {
+                    if (DoCastSpellIfCan(m_creature, SPELL_AV_HEALING_WAVE) == CAST_OK)
+                        m_secondaryTimer = urand(14000, 18000);
+                }
+                else if (m_secondaryTimer > uiDiff)
+                    m_secondaryTimer -= uiDiff;
+
+                if (m_primaryTimer <= uiDiff)
+                {
+                    if (DoCastSpellIfCan(victim, SPELL_AV_SHADOW_BOLT) == CAST_OK)
+                        m_primaryTimer = urand(4500, 7500);
+                }
+                else
+                    m_primaryTimer -= uiDiff;
+                break;
+            }
+            case BG_AV_NPC_WINTERAX_MYSTIC:
+            {
+                if (m_secondaryTimer <= uiDiff && m_creature->IsWithinDistInMap(victim, 9.0f))
+                {
+                    if (DoCastSpellIfCan(m_creature, SPELL_AV_FROST_NOVA) == CAST_OK)
+                        m_secondaryTimer = urand(14000, 18000);
+                }
+                else if (m_secondaryTimer > uiDiff)
+                    m_secondaryTimer -= uiDiff;
+
+                if (m_primaryTimer <= uiDiff)
+                {
+                    if (DoCastSpellIfCan(victim, SPELL_AV_FROSTBOLT) == CAST_OK)
+                        m_primaryTimer = urand(4500, 7500);
+                }
+                else
+                    m_primaryTimer -= uiDiff;
+                break;
+            }
+            case BG_AV_NPC_WINTERAX_AXE_THROWER:
+            {
+                if (m_primaryTimer <= uiDiff)
+                {
+                    uint32 const spellId = m_creature->IsWithinDistInMap(victim, 6.0f) ? SPELL_AV_CLEAVE : SPELL_AV_FROST_SHOCK;
+                    if (DoCastSpellIfCan(victim, spellId) == CAST_OK)
+                        m_primaryTimer = urand(5000, 8000);
+                }
+                else
+                    m_primaryTimer -= uiDiff;
+                break;
+            }
+            default: // Berserker (10984) & Warrior (13957)
+            {
+                if (!m_enraged && m_creature->GetHealthPercent() <= 45.0f)
+                {
+                    if (DoCastSpellIfCan(m_creature, SPELL_AV_ENRAGE) == CAST_OK)
+                        m_enraged = true;
+                }
+                if (m_primaryTimer <= uiDiff)
+                {
+                    if (DoCastSpellIfCan(victim, SPELL_AV_CLEAVE) == CAST_OK)
+                        m_primaryTimer = urand(6000, 9000);
+                }
+                else
+                    m_primaryTimer -= uiDiff;
+                break;
+            }
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+    float  m_homeX;
+    float  m_homeY;
+    float  m_homeZ;
+    uint32 m_primaryTimer;
+    uint32 m_secondaryTimer;
+    uint32 m_leashTimer;
+    bool   m_enraged;
+};
+
+/*######
+## npc_av_mine_layer (13356 Stormpike Mine Layer / 13357 Frostwolf Mine Layer)
+######*/
+
+struct npc_av_mine_layerAI : public ScriptedAI
+{
+    explicit npc_av_mine_layerAI(Creature* pCreature)
+        : ScriptedAI(pCreature),
+          m_team(pCreature->GetEntry() == BG_AV_NPC_STORMPIKE_MINE_LAYER ? TEAM_INDEX_ALLIANCE : TEAM_INDEX_HORDE),
+          m_homeX(pCreature->GetPositionX()),
+          m_homeY(pCreature->GetPositionY()),
+          m_homeZ(pCreature->GetPositionZ()),
+          m_patrolIndex(0),
+          m_patrolForward(true),
+          m_patrolTimer(3000),
+          m_plantTimer(urand(12000, 22000)),
+          m_leashTimer(1500),
+          m_cleaveTimer(6000)
+    {
+        BuildChokePatrol();
+    }
+
+    void Reset() override
+    {
+        m_patrolTimer = 3000;
+        m_leashTimer = 1500;
+        m_cleaveTimer = 6000;
+    }
+
+    void BuildChokePatrol()
+    {
+        m_patrolPoints.clear();
+
+        // Anchor patrol to nearest verified valley road spine node (15-35y choke loop, zero cliff/building clips)
+        uint32 bestIdx = 0;
+        float bestDistSq = 1e9f;
+        for (uint32 i = 0; i < s_avValleyRoadCount; ++i)
+        {
+            float const dx = m_homeX - s_avValleyRoadN2S[i].x;
+            float const dy = m_homeY - s_avValleyRoadN2S[i].y;
+            float const d2 = dx * dx + dy * dy;
+            if (d2 < bestDistSq)
+            {
+                bestDistSq = d2;
+                bestIdx = i;
+            }
+        }
+
+        if (bestDistSq <= 60.0f * 60.0f)
+        {
+            if (bestIdx > 0)
+                m_patrolPoints.push_back(s_avValleyRoadN2S[bestIdx - 1]);
+            m_patrolPoints.push_back(s_avValleyRoadN2S[bestIdx]);
+            if (bestIdx + 1 < s_avValleyRoadCount)
+                m_patrolPoints.push_back(s_avValleyRoadN2S[bestIdx + 1]);
+        }
+        else
+        {
+            m_patrolPoints.push_back({ m_homeX, m_homeY, m_homeZ });
+            m_patrolPoints.push_back({ m_homeX + 12.0f, m_homeY + 6.0f, m_homeZ });
+            m_patrolPoints.push_back({ m_homeX - 12.0f, m_homeY - 6.0f, m_homeZ });
+        }
+    }
+
+    void MoveToPatrolPoint()
+    {
+        if (m_patrolPoints.empty() || m_patrolIndex >= m_patrolPoints.size())
+            return;
+
+        AvWaypoint const& wp = m_patrolPoints[m_patrolIndex];
+        float const z = ResolveGroundZ(m_creature->GetMap(), wp.x, wp.y, wp.z);
+        m_creature->SetWalk(true);
+        m_creature->GetMotionMaster()->Clear(false, true);
+        m_creature->GetMotionMaster()->MovePoint(m_patrolIndex, wp.x, wp.y, z, FORCED_MOVEMENT_WALK, true);
+    }
+
+    void UpdateAI(const uint32 uiDiff) override
+    {
+        if (m_creature->SelectHostileTarget() && m_creature->GetVictim())
+        {
+            if (m_leashTimer <= uiDiff)
+            {
+                m_leashTimer = 1500;
+                if (m_creature->GetDistance(m_homeX, m_homeY, m_homeZ) > 45.0f)
+                {
+                    EnterEvadeMode();
+                    return;
+                }
+            }
+            else
+                m_leashTimer -= uiDiff;
+
+            if (m_cleaveTimer <= uiDiff)
+            {
+                if (DoCastSpellIfCan(m_creature->GetVictim(), SPELL_AV_CLEAVE) == CAST_OK)
+                    m_cleaveTimer = urand(7000, 10000);
+            }
+            else
+                m_cleaveTimer -= uiDiff;
+
+            DoMeleeAttackIfReady();
+            return;
+        }
+
+        // OOC Landmine planting every 45s while match is in progress
+        if (m_plantTimer <= uiDiff)
+        {
+            m_plantTimer = 45000;
+            if (BattleGroundAV* av = GetAV(m_creature))
+            {
+                if (av->IsLandminesEnabled() && av->GetStatus() == STATUS_IN_PROGRESS)
+                    av->PlantAvLandmine(m_team, m_creature->GetPositionX(), m_creature->GetPositionY(), m_creature->GetPositionZ());
+            }
+        }
+        else
+            m_plantTimer -= uiDiff;
+
+        // OOC road choke patrol
+        if (!m_patrolPoints.empty())
+        {
+            if (m_patrolTimer <= uiDiff)
+            {
+                m_patrolTimer = 4000;
+                AvWaypoint const& wp = m_patrolPoints[m_patrolIndex];
+                if (m_creature->GetDistance2d(wp.x, wp.y) <= 4.0f)
+                {
+                    if (m_patrolPoints.size() > 1)
+                    {
+                        if (m_patrolForward)
+                        {
+                            if (m_patrolIndex + 1 < m_patrolPoints.size())
+                                ++m_patrolIndex;
+                            else
+                            {
+                                m_patrolForward = false;
+                                --m_patrolIndex;
+                            }
+                        }
+                        else
+                        {
+                            if (m_patrolIndex > 0)
+                                --m_patrolIndex;
+                            else
+                            {
+                                m_patrolForward = true;
+                                ++m_patrolIndex;
+                            }
+                        }
+                    }
+                    MoveToPatrolPoint();
+                }
+                else if (m_creature->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+                {
+                    MoveToPatrolPoint();
+                }
+            }
+            else
+                m_patrolTimer -= uiDiff;
+        }
+    }
+
+    PvpTeamIndex            m_team;
+    float                   m_homeX;
+    float                   m_homeY;
+    float                   m_homeZ;
+    std::vector<AvWaypoint> m_patrolPoints;
+    uint32                  m_patrolIndex;
+    bool                    m_patrolForward;
+    uint32                  m_patrolTimer;
+    uint32                  m_plantTimer;
+    uint32                  m_leashTimer;
+    uint32                  m_cleaveTimer;
+};
+
+/*######
+## npc_av_zinfizzlex (13377 Master Engineer Zinfizzlex)
+######*/
+
+bool GossipHello_npc_av_zinfizzlex(Player* pPlayer, Creature* pCreature)
+{
+    if (pCreature->isQuestGiver())
+        pPlayer->PrepareQuestMenu(pCreature->GetObjectGuid());
+
+    if (BattleGroundAV* av = GetAV(pCreature))
+    {
+        PvpTeamIndex const team = GetTeamIndexByTeamId(pPlayer->GetTeam());
+        if (av->IsShreddersEnabled() && team < PVP_TEAM_COUNT && av->GetShredderState(team) == SHREDDER_READY)
+        {
+            pPlayer->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT,
+                "Deploy a battle Shredder into the Field of Strife (20 Armor Scraps or 10 Mine Supplies).",
+                GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+        }
+    }
+
+    pPlayer->SEND_GOSSIP_MENU(pPlayer->GetGossipTextId(pCreature), pCreature->GetObjectGuid());
+    return true;
+}
+
+bool GossipSelect_npc_av_zinfizzlex(Player* pPlayer, Creature* pCreature, uint32 uiSender, uint32 uiAction)
+{
+    if (uiSender == GOSSIP_SENDER_MAIN && uiAction == GOSSIP_ACTION_INFO_DEF + 1)
+    {
+        pPlayer->CLOSE_GOSSIP_MENU();
+        if (BattleGroundAV* av = GetAV(pCreature))
+        {
+            PvpTeamIndex const team = GetTeamIndexByTeamId(pPlayer->GetTeam());
+            if (!av->IsShreddersEnabled() || team >= PVP_TEAM_COUNT || av->GetShredderState(team) != SHREDDER_READY)
+                return true;
+
+            uint32 payItem = 0;
+            uint32 payCount = 0;
+            if (pPlayer->HasItemCount(BG_AV_ITEM_ARMOR_SCRAPS, 20))
+            {
+                payItem = BG_AV_ITEM_ARMOR_SCRAPS;
+                payCount = 20;
+            }
+            else if (pPlayer->HasItemCount(BG_AV_ITEM_IRONDEEP_SUPPLIES, 10))
+            {
+                payItem = BG_AV_ITEM_IRONDEEP_SUPPLIES;
+                payCount = 10;
+            }
+            else if (pPlayer->HasItemCount(BG_AV_ITEM_COLDTOOTH_SUPPLIES, 10))
+            {
+                payItem = BG_AV_ITEM_COLDTOOTH_SUPPLIES;
+                payCount = 10;
+            }
+            else
+            {
+                if (pPlayer->GetSession())
+                    pPlayer->GetSession()->SendNotification("Requires 20 Armor Scraps or 10 Mine Supplies to deploy a Shredder.");
+                return true;
+            }
+
+            if (av->SpawnAssaultShredder(team, pPlayer))
+                pPlayer->DestroyItemCount(payItem, payCount, true);
+        }
+        return true;
+    }
+    return false;
+}
+
+/*######
+## npc_av_shredder (13416 Stormpike Shredder Unit / 13378 Frostwolf Shredder Unit)
+######*/
+
+struct npc_av_shredderAI : public ScriptedAI
+{
+    explicit npc_av_shredderAI(Creature* pCreature)
+        : ScriptedAI(pCreature),
+          m_team(pCreature->GetEntry() == BG_AV_NPC_STORMPIKE_SHREDDER ? TEAM_INDEX_ALLIANCE : TEAM_INDEX_HORDE),
+          m_marchInitialized(false),
+          m_wpIndex(0),
+          m_combatAnchorX(pCreature->GetPositionX()),
+          m_combatAnchorY(pCreature->GetPositionY()),
+          m_combatAnchorZ(pCreature->GetPositionZ()),
+          m_lastOocX(pCreature->GetPositionX()),
+          m_lastOocY(pCreature->GetPositionY()),
+          m_stuckMs(0),
+          m_triedDirectMove(false),
+          m_consecutiveStuckSkips(0),
+          m_moveWatchdogTimer(1500),
+          m_leashCheckTimer(1000),
+          m_armorMeltTimer(7000),
+          m_cleaveTimer(5000)
+    {
+    }
+
+    void Reset() override
+    {
+        m_armorMeltTimer = 7000;
+        m_cleaveTimer = 5000;
+    }
+
+    bool IsPossessedByPlayer() const
+    {
+        return m_creature->HasCharmer() ||
+               m_creature->HasAuraType(SPELL_AURA_MOD_POSSESS) ||
+               m_creature->hasUnitState(UNIT_STAT_POSSESSED);
+    }
+
+    bool IsAutonomousBgShredder() const
+    {
+        BattleGroundAV* av = GetAV(m_creature);
+        return av && av->GetShredderGuid(m_team) == m_creature->GetObjectGuid();
+    }
+
+    void ResetStuckTracker(bool clearConsecutive = false)
+    {
+        m_lastOocX = m_creature->GetPositionX();
+        m_lastOocY = m_creature->GetPositionY();
+        m_stuckMs = 0;
+        m_triedDirectMove = false;
+        if (clearConsecutive)
+            m_consecutiveStuckSkips = 0;
+    }
+
+    void BuildMarchPath()
+    {
+        m_path.clear();
+        // Start from Zinfizzlex camp (-154.95, -220.11, 16.62) onto verified FoS road spine (idx 24)
+        if (m_team == TEAM_INDEX_ALLIANCE)
+            AppendRoadRange(m_path, 24, 55);
+        else
+            AppendRoadRange(m_path, 24, 6);
+    }
+
+    void MoveToCurrentWaypoint(bool generatePath = true)
+    {
+        if (m_wpIndex >= m_path.size())
+            return;
+
+        AvWaypoint const& wp = m_path[m_wpIndex];
+        float const z = ResolveGroundZ(m_creature->GetMap(), wp.x, wp.y, wp.z);
+        m_creature->SetWalk(false);
+        m_creature->GetMotionMaster()->Clear(false, true);
+        m_creature->GetMotionMaster()->MovePoint(m_wpIndex, wp.x, wp.y, z, FORCED_MOVEMENT_RUN, generatePath);
+    }
+
+    void SoftDropCombatAndResume()
+    {
+        m_creature->CombatStopWithPets(true);
+        m_creature->getThreatManager().clearReferences();
+        ResetStuckTracker(true);
+        MoveToCurrentWaypoint(true);
+    }
+
+    void EnterEvadeMode() override
+    {
+        if (!IsPossessedByPlayer() && IsAutonomousBgShredder())
+            SoftDropCombatAndResume();
+        else
+            ScriptedAI::EnterEvadeMode();
+    }
+
+    void Aggro(Unit* /*pWho*/) override
+    {
+        ResetStuckTracker(false);
+        m_combatAnchorX = m_creature->GetPositionX();
+        m_combatAnchorY = m_creature->GetPositionY();
+        m_combatAnchorZ = m_creature->GetPositionZ();
+    }
+
+    void JustDied(Unit* /*pKiller*/) override
+    {
+        if (BattleGroundAV* av = GetAV(m_creature))
+            if (av->GetShredderGuid(m_team) == m_creature->GetObjectGuid())
+                av->OnShredderDied(m_team);
+    }
+
+    void MoveInLineOfSight(Unit* pWho) override
+    {
+        if (IsPossessedByPlayer() || !IsAutonomousBgShredder())
+            return;
+        if (!pWho || !pWho->IsAlive() || m_creature->GetVictim())
+            return;
+        if (!m_creature->CanAttackOnSight(pWho))
+            return;
+        if (!m_creature->IsWithinDistInMap(pWho, 28.0f) || !m_creature->IsWithinLOSInMap(pWho))
+            return;
+        AttackStart(pWho);
+    }
+
+    void MovementInform(uint32 uiMotionType, uint32 uiPointId) override
+    {
+        if (IsPossessedByPlayer() || !IsAutonomousBgShredder())
+            return;
+        if (uiMotionType != POINT_MOTION_TYPE || uiPointId != m_wpIndex || m_creature->GetVictim())
+            return;
+
+        ResetStuckTracker(true);
+        if (m_wpIndex + 1 < m_path.size())
+        {
+            ++m_wpIndex;
+            MoveToCurrentWaypoint(true);
+        }
+    }
+
+    void UpdateAI(const uint32 uiDiff) override
+    {
+        // Yield completely if a human player is possessing this Shredder
+        if (IsPossessedByPlayer())
+            return;
+
+        // Player-crafted personal Shredders (items 17384/17410) stay passive until possessed
+        if (!IsAutonomousBgShredder())
+            return;
+
+        if (!m_marchInitialized)
+        {
+            m_marchInitialized = true;
+            BuildMarchPath();
+            MoveToCurrentWaypoint(true);
+        }
+
+        if (m_creature->SelectHostileTarget() && m_creature->GetVictim())
+        {
+            if (m_leashCheckTimer <= uiDiff)
+            {
+                m_leashCheckTimer = 1000;
+                if (m_creature->GetDistance(m_combatAnchorX, m_combatAnchorY, m_combatAnchorZ) > 30.0f)
+                {
+                    SoftDropCombatAndResume();
+                    return;
+                }
+            }
+            else
+                m_leashCheckTimer -= uiDiff;
+
+            if (m_armorMeltTimer <= uiDiff)
+            {
+                if (DoCastSpellIfCan(m_creature->GetVictim(), BG_AV_SPELL_SHREDDER_ARMOR_MELT) == CAST_OK)
+                    m_armorMeltTimer = urand(8000, 12000);
+            }
+            else
+                m_armorMeltTimer -= uiDiff;
+
+            if (m_cleaveTimer <= uiDiff)
+            {
+                if (DoCastSpellIfCan(m_creature->GetVictim(), SPELL_AV_CLEAVE) == CAST_OK)
+                    m_cleaveTimer = urand(6000, 9000);
+            }
+            else
+                m_cleaveTimer -= uiDiff;
+
+            DoMeleeAttackIfReady();
+            return;
+        }
+
+        if (m_path.empty() || m_wpIndex >= m_path.size())
+            return;
+
+        if (m_moveWatchdogTimer <= uiDiff)
+        {
+            m_moveWatchdogTimer = 1500;
+            AvWaypoint const& wp = m_path[m_wpIndex];
+
+            if (m_creature->GetDistance2d(wp.x, wp.y) <= 5.5f)
+            {
+                ResetStuckTracker(true);
+                if (m_wpIndex + 1 < m_path.size())
+                {
+                    ++m_wpIndex;
+                    MoveToCurrentWaypoint(true);
+                }
+            }
+            else if (!m_creature->hasUnitState(UNIT_STAT_NO_FREE_MOVE) && !m_creature->IsNonMeleeSpellCasted(false))
+            {
+                float const moved = m_creature->GetDistance2d(m_lastOocX, m_lastOocY);
+                m_lastOocX = m_creature->GetPositionX();
+                m_lastOocY = m_creature->GetPositionY();
+
+                if (moved >= 1.5f)
+                {
+                    m_stuckMs = 0;
+                    m_triedDirectMove = false;
+                    m_consecutiveStuckSkips = 0;
+                    if (m_creature->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+                        MoveToCurrentWaypoint(true);
+                }
+                else
+                {
+                    m_stuckMs += 1500;
+                    if (m_stuckMs >= 9000)
+                    {
+                        float const wpZ = ResolveGroundZ(m_creature->GetMap(), wp.x, wp.y, wp.z);
+                        if (m_consecutiveStuckSkips >= 1)
+                        {
+                            m_creature->NearTeleportTo(wp.x, wp.y, wpZ, m_creature->GetOrientation());
+                            ResetStuckTracker(true);
+                        }
+                        else
+                        {
+                            ++m_consecutiveStuckSkips;
+                            ResetStuckTracker(false);
+                        }
+                        if (m_wpIndex + 1 < m_path.size())
+                            ++m_wpIndex;
+                        MoveToCurrentWaypoint(true);
+                    }
+                    else if (m_stuckMs >= 4500 && !m_triedDirectMove)
+                    {
+                        m_triedDirectMove = true;
+                        MoveToCurrentWaypoint(false);
+                    }
+                    else if (m_creature->GetMotionMaster()->GetCurrentMovementGeneratorType() != POINT_MOTION_TYPE)
+                    {
+                        MoveToCurrentWaypoint(!m_triedDirectMove);
+                    }
+                }
+            }
+        }
+        else
+            m_moveWatchdogTimer -= uiDiff;
+    }
+
+    PvpTeamIndex            m_team;
+    bool                    m_marchInitialized;
+    uint32                  m_wpIndex;
+    std::vector<AvWaypoint> m_path;
+    float                   m_combatAnchorX;
+    float                   m_combatAnchorY;
+    float                   m_combatAnchorZ;
+    float                   m_lastOocX;
+    float                   m_lastOocY;
+    uint32                  m_stuckMs;
+    bool                    m_triedDirectMove;
+    uint8                   m_consecutiveStuckSkips;
+    uint32                  m_moveWatchdogTimer;
+    uint32                  m_leashCheckTimer;
+    uint32                  m_armorMeltTimer;
+    uint32                  m_cleaveTimer;
+};
+
+/*######
+## npc_av_ryson (13151 Syndicate Master Ryson) & event_av_ryson_eye (Events 7216, 7218, 7219)
+######*/
+
+bool GossipHello_npc_av_ryson(Player* pPlayer, Creature* pCreature)
+{
+    if (pCreature->isQuestGiver())
+        pPlayer->PrepareQuestMenu(pCreature->GetObjectGuid());
+
+    if (BattleGroundAV* av = GetAV(pCreature))
+    {
+        if (av->IsSyndicateEnabled())
+        {
+            bool const isAlliance = (pPlayer->GetTeam() == ALLIANCE);
+            uint32 const questId = isAlliance ? BG_AV_QUEST_RYSON_EYE_A : BG_AV_QUEST_RYSON_EYE_H;
+            if (pPlayer->GetQuestRewardStatus(questId) || pPlayer->HasItemCount(17354, 1))
+            {
+                pPlayer->ADD_GOSSIP_ITEM(GOSSIP_ICON_CHAT,
+                    "Give me a Ryson's Beacon to summon the All Seeing Eye.",
+                    GOSSIP_SENDER_MAIN, GOSSIP_ACTION_INFO_DEF + 1);
+            }
+        }
+    }
+
+    pPlayer->SEND_GOSSIP_MENU(pPlayer->GetGossipTextId(pCreature), pCreature->GetObjectGuid());
+    return true;
+}
+
+bool GossipSelect_npc_av_ryson(Player* pPlayer, Creature* pCreature, uint32 uiSender, uint32 uiAction)
+{
+    if (uiSender == GOSSIP_SENDER_MAIN && uiAction == GOSSIP_ACTION_INFO_DEF + 1)
+    {
+        pPlayer->CLOSE_GOSSIP_MENU();
+        if (BattleGroundAV* av = GetAV(pCreature))
+        {
+            if (av->IsSyndicateEnabled())
+            {
+                bool const isAlliance = (pPlayer->GetTeam() == ALLIANCE);
+                uint32 const spellId = isAlliance ? BG_AV_SPELL_RYSON_BEACON_A : BG_AV_SPELL_RYSON_BEACON_H;
+                uint32 const itemId  = isAlliance ? BG_AV_ITEM_RYSON_BEACON_A  : BG_AV_ITEM_RYSON_BEACON_H;
+                GrantItemViaSpellOrFallback(pPlayer, spellId, itemId);
+                sLog.outBasic("[EpicAV] Syndicate Master Ryson granted beacon %u (spell %u) to %s.",
+                    itemId, spellId, pPlayer->GetName());
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+bool ProcessEventId_event_av_ryson_eye(uint32 uiEventId, Object* pSource, Object* /*pTarget*/, bool bIsStart)
+{
+    if (!bIsStart || !pSource || !pSource->isType(TYPEMASK_WORLDOBJECT))
+        return false;
+
+    WorldObject* sourceObj = static_cast<WorldObject*>(pSource);
+    BattleGroundAV* av = GetAV(sourceObj);
+    if (!av || !av->IsSyndicateEnabled())
+        return false;
+
+    PvpTeamIndex team = TEAM_INDEX_NEUTRAL;
+    if (uiEventId == BG_AV_EVENT_RYSON_EYE_A)
+        team = TEAM_INDEX_ALLIANCE;
+    else if (uiEventId == BG_AV_EVENT_RYSON_EYE_H)
+        team = TEAM_INDEX_HORDE;
+    else if (uiEventId == BG_AV_EVENT_RYSON_BEACON_USE && pSource->GetTypeId() == TYPEID_PLAYER)
+        team = GetTeamIndexByTeamId(static_cast<Player*>(pSource)->GetTeam());
+
+    if (team >= PVP_TEAM_COUNT)
+        return false;
+
+    return av->OnRysonEyeActivated(team, sourceObj);
+}
+
 void AddSC_battleground_av()
 {
     // Phase 2: Elemental Lords & Summoning Rituals
@@ -2743,5 +3612,45 @@ void AddSC_battleground_av()
     pNewScript = new Script;
     pNewScript->Name = "event_av_beacon_plant";
     pNewScript->pProcessEventId = &ProcessEventId_event_av_beacon_plant;
+    pNewScript->RegisterSelf();
+
+    // Phase 4: True 2005 Patch 1.5 Mode (Korrak, Winterax, Landmines, Shredders, Syndicate/Ryson)
+    pNewScript = new Script;
+    pNewScript->Name = "boss_av_korrak";
+    pNewScript->GetAI = &GetNewAIInstance<boss_av_korrakAI>;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "npc_av_winterax_troll";
+    pNewScript->GetAI = &GetNewAIInstance<npc_av_winterax_trollAI>;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "npc_av_mine_layer";
+    pNewScript->GetAI = &GetNewAIInstance<npc_av_mine_layerAI>;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "npc_av_zinfizzlex";
+    pNewScript->GetAI = &GetNewAIInstance<ScriptedAI>;
+    pNewScript->pGossipHello = &GossipHello_npc_av_zinfizzlex;
+    pNewScript->pGossipSelect = &GossipSelect_npc_av_zinfizzlex;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "npc_av_shredder";
+    pNewScript->GetAI = &GetNewAIInstance<npc_av_shredderAI>;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "npc_av_ryson";
+    pNewScript->GetAI = &GetNewAIInstance<ScriptedAI>;
+    pNewScript->pGossipHello = &GossipHello_npc_av_ryson;
+    pNewScript->pGossipSelect = &GossipSelect_npc_av_ryson;
+    pNewScript->RegisterSelf();
+
+    pNewScript = new Script;
+    pNewScript->Name = "event_av_ryson_eye";
+    pNewScript->pProcessEventId = &ProcessEventId_event_av_ryson_eye;
     pNewScript->RegisterSelf();
 }

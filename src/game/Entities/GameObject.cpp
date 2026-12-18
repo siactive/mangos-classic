@@ -1139,6 +1139,8 @@ bool GameObject::isVisibleForInState(Player const* u, WorldObject const* viewPoi
                     {
                         if (owner->CanCooperate(u))
                             return true;
+                        else
+                            trapNotVisible = true;
                     }
                 }
                 // handle environment traps (spawned by DB)

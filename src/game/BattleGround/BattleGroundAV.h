@@ -51,6 +51,13 @@ enum AVTimers
     BG_AV_GA_AUTO_LAUNCH_TIMER          = 90 * IN_MILLISECONDS,                  // 90s anti-stall Ground Assault auto-launch
     BG_AV_GA_WAVE_MAX_TIME              = 10 * MINUTE * IN_MILLISECONDS,         // max lifetime for active Ground Assault wave
     BG_AV_GA_COOLDOWN_TIMER             = 15 * MINUTE * IN_MILLISECONDS,         // cooldown before Ground Assault can be rebuilt
+
+    // Phase 4 Patch 1.5 timers (Shredders, Ryson's Eye, POD state sync)
+    BG_AV_SHREDDER_MAX_TIME             = 10 * MINUTE * IN_MILLISECONDS,         // max lifetime for autonomous Shredder
+    BG_AV_SHREDDER_COOLDOWN_TIMER       = 10 * MINUTE * IN_MILLISECONDS,         // cooldown before next autonomous Shredder
+    BG_AV_RYSON_EYE_DURATION_TIMER      = 5 * MINUTE * IN_MILLISECONDS,          // 5m Eye in the Sky stealth-reveal duration
+    BG_AV_RYSON_EYE_COOLDOWN_TIMER      = 5 * MINUTE * IN_MILLISECONDS,          // 5m cooldown between Ryson Eye activations
+    BG_AV_PHASE4_SYNC_INTERVAL          = 1000,                                  // 1s Map::Update throttle for Phase 4 POD snapshots
 };
 
 enum AVGenericVariables
@@ -66,6 +73,8 @@ enum AVGenericVariables
     BG_AV_MAX_STABLED_VISUALS           = 10,
     BG_AV_MAX_CAVALRY_UNITS             = 8,
     BG_AV_MAX_GROUND_ASSAULT_UNITS      = 8,
+    BG_AV_MAX_LANDMINES_PER_TEAM        = 8,
+    BG_AV_LANDMINE_LIFETIME_SEC         = 10 * MINUTE,
     BG_AV_TEAMS_COUNT                   = PVP_TEAM_COUNT + 1,
 
     BG_AV_MAX_NODE_DISTANCE             = 25,              // distance in which players are still counted in range of a banner (for alliance towers this is calculated from the center of the tower)
@@ -105,6 +114,11 @@ enum AVGenericVariables
     BG_AV_EVENT_BEACON_GUSE             = 7143,
     BG_AV_EVENT_BEACON_JEZTOR           = 7150,
     BG_AV_EVENT_BEACON_MULVERICK        = 7158,
+
+    // Phase 4 Ryson's Eye events (7216 A plant, 7218 beacon use, 7219 H plant)
+    BG_AV_EVENT_RYSON_EYE_A             = 7216,
+    BG_AV_EVENT_RYSON_BEACON_USE        = 7218,
+    BG_AV_EVENT_RYSON_EYE_H             = 7219,
 
     // bonushonor at the end
     BG_AV_KILL_SURVIVING_TOWER          = 2,
@@ -169,6 +183,14 @@ enum AVSpells
     BG_AV_SPELL_TAME_WOLF_DESPAWN       = 21830,
     BG_AV_SPELL_ATTACK_ORDERS_A         = 21398,            // creates 17353
     BG_AV_SPELL_ATTACK_ORDERS_H         = 21654,            // creates 17442
+
+    // Phase 4 Patch 1.5 spells (Korrak, Landmines, Shredders, Ryson)
+    BG_AV_SPELL_KORRAK_REQUIEM          = 23964,            // Bloodrager's Requiem (+10% melee/spell crit, +10% haste, 60s)
+    BG_AV_SPELL_LANDMINE_IMPACT         = 22498,            // Land Mine Impact (~1388-1612 fire AoE)
+    BG_AV_SPELL_SHREDDER_ARMOR_MELT     = 21559,            // Shredder Armor Melt (740 cone + durability dmg)
+    BG_AV_SPELL_RYSON_BEACON_H          = 21464,            // creates 17362
+    BG_AV_SPELL_RYSON_BEACON_A          = 21465,            // creates 17363
+    BG_AV_SPELL_RYSON_ALL_SEEING_EYE    = 21403,            // Track Stealthed + stealth detection buff
 };
 
 enum AVAreaTriggers
@@ -250,6 +272,12 @@ enum AVGameObjects
     BG_AV_GO_BEACON_GUSE                = 178545,
     BG_AV_GO_BEACON_JEZTOR              = 178547,           // added in av_phase3_warmachine.sql
     BG_AV_GO_BEACON_MULVERICK           = 178549,           // added in av_phase3_warmachine.sql
+
+    // Phase 4 Patch 1.5 GOs (Landmines & Syndicate/Ryson)
+    BG_AV_GO_FROSTWOLF_LANDMINE         = 179324,
+    BG_AV_GO_STORMPIKE_LANDMINE         = 179325,
+    BG_AV_GO_RYSON_EYE_CHEST            = 178584,
+    BG_AV_GO_RYSON_BEACON               = 178605,
 };
 
 enum AVCreatures
@@ -338,6 +366,25 @@ enum AVCreatures
     BG_AV_NPC_WARMASTER_GARRICK         = 13449,
     BG_AV_NPC_KORRAK_THE_BLOODRAGER     = 12159,
 
+    // Phase 4 Patch 1.5 NPCs (Winterax, Mine Layers, Zinfizzlex/Shredders, Syndicate)
+    BG_AV_NPC_WINTERAX_BERSERKER        = 10984,
+    BG_AV_NPC_WINTERAX_WITCH_DOCTOR     = 11679,
+    BG_AV_NPC_WINTERAX_AXE_THROWER      = 12156,
+    BG_AV_NPC_WINTERAX_SHADOW_HUNTER    = 12157,
+    BG_AV_NPC_WINTERAX_MYSTIC           = 13956,
+    BG_AV_NPC_WINTERAX_WARRIOR          = 13957,
+    BG_AV_NPC_STORMPIKE_MINE_LAYER      = 13356,
+    BG_AV_NPC_FROSTWOLF_MINE_LAYER      = 13357,
+    BG_AV_NPC_FROSTWOLF_EXPLOSIVES      = 13597,
+    BG_AV_NPC_STORMPIKE_EXPLOSIVES      = 13598,
+    BG_AV_NPC_ZINFIZZLEX                = 13377,
+    BG_AV_NPC_FROSTWOLF_SHREDDER        = 13378,
+    BG_AV_NPC_STORMPIKE_SHREDDER        = 13416,
+    BG_AV_NPC_SYNDICATE_BRIGAND         = 13149,
+    BG_AV_NPC_SYNDICATE_AGENT           = 13150,
+    BG_AV_NPC_SYNDICATE_MASTER_RYSON    = 13151,
+    BG_AV_NPC_RYSON_EYE_IN_THE_SKY      = 13221,
+
     // Ground Assault tier 0..3 base entries
     BG_AV_NPC_STORMPIKE_COMMANDO_BASE   = 13524,            // 13524..13527
     BG_AV_NPC_STORMPIKE_RANGER_BASE     = 13520,            // 13520..13523
@@ -359,9 +406,10 @@ enum AVScriptCondition : uint32
     AV_COND_WC0_BEACON_READY     = 13,
     AV_COND_WC1_BEACON_READY     = 14,
     AV_COND_WC2_BEACON_READY     = 15,
-    AV_COND_ELEM_COLLECTING      = 20,
-    AV_COND_CAVALRY_READY        = 21,
-    AV_COND_GROUND_ASSAULT_READY = 22,
+    AV_COND_ELEM_COLLECTING         = 20,
+    AV_COND_CAVALRY_READY           = 21,
+    AV_COND_GROUND_ASSAULT_READY    = 22,
+    AV_COND_RACIAL_TROPHIES_ENABLED = 23,
 };
 
 enum AVElementalState : uint8
@@ -401,6 +449,14 @@ enum AVAssaultState : uint8
     GA_READY,
     GA_MARCHING,
     GA_COOLDOWN
+};
+
+enum AVShredderState : uint8
+{
+    SHREDDER_DISABLED = 0,
+    SHREDDER_READY,
+    SHREDDER_ACTIVE,
+    SHREDDER_COOLDOWN
 };
 
 enum AVKillCredits
@@ -487,6 +543,13 @@ enum AVEventTypes
     BG_AV_BOSS_H                        = 62,
     BG_AV_NODE_CAPTAIN_DEAD_A           = 63,
     BG_AV_NODE_CAPTAIN_DEAD_H           = 64,
+
+    // Phase 4 Patch 1.5 config-gated battleground_events buckets (event2 = 0)
+    BG_AV_EVENT_KORRAK                  = 70,
+    BG_AV_EVENT_LANDMINES               = 71,
+    BG_AV_EVENT_SHREDDERS               = 72,
+    BG_AV_EVENT_SYNDICATE               = 73,
+    BG_AV_EVENT_DENSE_PATROLS           = 74,
 };
 
 enum AVGraveyards
@@ -648,6 +711,9 @@ enum AVQuestIds
 
     BG_AV_QUEST_BEGIN_ATTACK_A          = 6846,
     BG_AV_QUEST_LAUNCH_ATTACK_H         = 6901,
+
+    BG_AV_QUEST_RYSON_EYE_H             = 6847,
+    BG_AV_QUEST_RYSON_EYE_A             = 6848,
 };
 
 enum AVItems
@@ -661,6 +727,12 @@ enum AVItems
 
     BG_AV_ITEM_ATTACK_ORDERS_A          = 17353,
     BG_AV_ITEM_ATTACK_ORDERS_H          = 17442,
+
+    BG_AV_ITEM_ARMOR_SCRAPS             = 17422,
+    BG_AV_ITEM_IRONDEEP_SUPPLIES        = 17522,
+    BG_AV_ITEM_COLDTOOTH_SUPPLIES       = 17542,
+    BG_AV_ITEM_RYSON_BEACON_H           = 17362,
+    BG_AV_ITEM_RYSON_BEACON_A           = 17363,
 };
 
 const uint32 avGraveyardEntries[BG_AV_MAX_GRAVEYARDS] =
@@ -727,6 +799,10 @@ enum AVEndYells
 
     BCT_GA_LAUNCH_ALLIANCE              = 9428,
     BCT_GA_LAUNCH_HORDE                 = 8913,
+
+    // Verified Phase 4 broadcast_text IDs (Korrak & Zinfizzlex)
+    BCT_KORRAK_AGGRO                    = 9038,
+    BCT_ZINFIZZLEX_SHREDDER             = 8726,
 };
 
 // alliance_control horde_control neutral_control
@@ -898,6 +974,13 @@ class BattleGroundAV : public BattleGround
         static bool GetBeaconTeamIdxFromEvent(uint32 eventId, PvpTeamIndex& team, uint8& idx);
         static bool GetAerialTeamIdx(uint32 npcEntry, PvpTeamIndex& team, uint8& idx);
 
+        // Phase 4 Patch 1.5 hooks (Korrak, Landmines, Shredders, Syndicate/Ryson)
+        void   OnKorrakDied(Creature* korrak = nullptr);
+        bool   PlantAvLandmine(PvpTeamIndex team, float x, float y, float z);
+        bool   SpawnAssaultShredder(PvpTeamIndex team, Player* summoner);
+        void   OnShredderDied(PvpTeamIndex team);
+        bool   OnRysonEyeActivated(PvpTeamIndex team, WorldObject* source);
+
         // Read-only SenseThreads-safe query API (POD/ObjectGuid snapshots updated on Map Update)
         bool             IsEpicAvMode() const;
         uint32           GetTeamQuestProgress(PvpTeamIndex team, uint8 slot) const;
@@ -923,6 +1006,18 @@ class BattleGroundAV : public BattleGround
         AVAssaultState   GetGroundAssaultState(PvpTeamIndex team) const;
         PvpTeamIndex     GetMineOwner(AVMineIds mine) const;
         ObjectGuid       GetKorrakGuid() const;
+        void             GetKorrakPos(float& x, float& y, float& z) const;
+        bool             IsKorrakEnabled() const;
+        bool             IsLandminesEnabled() const;
+        bool             IsShreddersEnabled() const;
+        bool             IsSyndicateEnabled() const;
+        bool             IsRacialTrophiesEnabled() const;
+        uint8            GetActiveLandmineCount(PvpTeamIndex ownerTeam) const;
+        bool             GetActiveLandminePos(PvpTeamIndex ownerTeam, uint8 idx, float& x, float& y, float& z) const;
+        AVShredderState  GetShredderState(PvpTeamIndex team) const;
+        ObjectGuid       GetShredderGuid(PvpTeamIndex team) const;
+        void             GetShredderPos(PvpTeamIndex team, float& x, float& y, float& z) const;
+        void             GetZinfizzlexPos(float& x, float& y, float& z) const;
         PvpTeamIndex     GetNodeOwner(AVNodeIds node) const;
         AVStates         GetNodeState(AVNodeIds node) const;
 
@@ -972,6 +1067,11 @@ class BattleGroundAV : public BattleGround
         void CleanupCavalryWave(PvpTeamIndex team, bool enterCooldown);
         void CleanupGroundAssaultWave(PvpTeamIndex team, bool enterCooldown);
         void SyncWarMachinePositions();
+
+        // Phase 4 Patch 1.5 helpers (Korrak, Landmines, Shredders, Ryson's Eye)
+        void UpdatePhase4State(uint32 diff);
+        void SyncPhase4State();
+        void CleanupShredder(PvpTeamIndex team, bool enterCooldown);
 
         uint32 m_teamQuestStatus[PVP_TEAM_COUNT][9];       // [x][y] x=team y=questcounter
 
@@ -1071,6 +1171,24 @@ class BattleGroundAV : public BattleGround
         float            m_groundAssaultPos[PVP_TEAM_COUNT][3];
 
         ObjectGuid       m_korrakGuid;
+        uint32           m_korrakDbGuid;
+        float            m_korrakPos[3];
+        bool             m_snowfallEverCaptured;
+
+        ObjectGuid       m_landmineGuids[PVP_TEAM_COUNT][BG_AV_MAX_LANDMINES_PER_TEAM];
+        float            m_landminePos[PVP_TEAM_COUNT][BG_AV_MAX_LANDMINES_PER_TEAM][3];
+        uint8            m_landmineCount[PVP_TEAM_COUNT];
+
+        AVShredderState  m_shredderState[PVP_TEAM_COUNT];
+        ObjectGuid       m_shredderGuid[PVP_TEAM_COUNT];
+        uint32           m_shredderTimer[PVP_TEAM_COUNT];
+        float            m_shredderPos[PVP_TEAM_COUNT][3];
+        float            m_zinfizzlexPos[3];
+
+        ObjectGuid       m_rysonEyeGuid[PVP_TEAM_COUNT];
+        uint32           m_rysonEyeDurationTimer[PVP_TEAM_COUNT];
+        uint32           m_rysonEyeCooldownTimer[PVP_TEAM_COUNT];
+        uint32           m_phase4SyncTimer;
 };
 
 #endif
