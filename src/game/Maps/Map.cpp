@@ -2796,34 +2796,71 @@ void BattleGroundMap::Initialize(std::mutex* mmapMutex, bool)
 
 void BattleGroundMap::Update(const uint32& diff)
 {
-    Map::Update(diff);
-
-    if (!m_bg)
-        return;
-
-    if (!m_bg->GetPlayersSize())
+    bool const profAv = (i_id == 30 && HavePlayers());
+    std::chrono::steady_clock::time_point avProfT0{};
+    if (profAv)
     {
-        // BG is empty
-        // if there are no players invited, delete BG
-        // this will delete arena or bg object, where any player entered
-        // [[   but if you use battleground object again (more battles possible to be played on 1 instance)
-        //      then this condition should be removed and code:
-        //      if (!GetInvitedCount(HORDE) && !GetInvitedCount(ALLIANCE))
-        //          this->AddToFreeBGObjectsQueue(); // not yet implemented
-        //      should be used instead of current
-        // ]]
-        // BattleGround Template instance cannot be updated, because it would be deleted
-        if (!m_bg->GetInvitedCount(HORDE) && !m_bg->GetInvitedCount(ALLIANCE))
+        avProfT0 = std::chrono::steady_clock::now();
+        if (!m_avProfInitialized)
         {
-            sBattleGroundMgr.GetMessager().AddMessage([instanceId = GetInstanceId(), typeId = m_bg->GetTypeId()](BattleGroundMgr* mgr)
-            {
-                mgr->RemoveBattleGround(instanceId, typeId);
-            });
-            m_bg = nullptr;
+            m_avProfWindowStart = avProfT0;
+            m_avProfTotalUs = 0;
+            m_avProfMaxUs = 0;
+            m_avProfTicks = 0;
+            m_avProfInitialized = true;
         }
     }
-    else
-        m_bg->Update(diff);
+
+    Map::Update(diff);
+
+    if (m_bg)
+    {
+        if (!m_bg->GetPlayersSize())
+        {
+            // BG is empty
+            // if there are no players invited, delete BG
+            // this will delete arena or bg object, where any player entered
+            // [[   but if you use battleground object again (more battles possible to be played on 1 instance)
+            //      then this condition should be removed and code:
+            //      if (!GetInvitedCount(HORDE) && !GetInvitedCount(ALLIANCE))
+            //          this->AddToFreeBGObjectsQueue(); // not yet implemented
+            //      should be used instead of current
+            // ]]
+            // BattleGround Template instance cannot be updated, because it would be deleted
+            if (!m_bg->GetInvitedCount(HORDE) && !m_bg->GetInvitedCount(ALLIANCE))
+            {
+                sBattleGroundMgr.GetMessager().AddMessage([instanceId = GetInstanceId(), typeId = m_bg->GetTypeId()](BattleGroundMgr* mgr)
+                {
+                    mgr->RemoveBattleGround(instanceId, typeId);
+                });
+                m_bg = nullptr;
+            }
+        }
+        else
+            m_bg->Update(diff);
+    }
+
+    if (profAv)
+    {
+        auto const avProfT1 = std::chrono::steady_clock::now();
+        uint64 const tickUs = uint64(std::chrono::duration_cast<std::chrono::microseconds>(avProfT1 - avProfT0).count());
+        m_avProfTotalUs += tickUs;
+        if (tickUs > m_avProfMaxUs)
+            m_avProfMaxUs = tickUs;
+        ++m_avProfTicks;
+
+        if ((avProfT1 - m_avProfWindowStart) >= std::chrono::seconds(60) && m_avProfTicks > 0)
+        {
+            double const avgMs = (double(m_avProfTotalUs) / 1000.0) / double(m_avProfTicks);
+            double const maxMs = double(m_avProfMaxUs) / 1000.0;
+            sLog.outString("[MapProf] Map 30 (AV inst=%u): ticks=%u avg=%.2fms max=%.2fms players=%u",
+                i_InstanceId, m_avProfTicks, avgMs, maxMs, uint32(m_mapRefManager.getSize()));
+            m_avProfWindowStart = avProfT1;
+            m_avProfTotalUs = 0;
+            m_avProfMaxUs = 0;
+            m_avProfTicks = 0;
+        }
+    }
 }
 
 BattleGroundPersistentState* BattleGroundMap::GetPersistanceState() const

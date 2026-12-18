@@ -494,6 +494,13 @@ class Map : public GridRefManager<NGridType>
         Messager<Map> m_messager;
 
         GraveyardManager m_graveyardManager;
+
+        // Per-instance Map 30 (Alterac Valley) 60s tick profiler (instance-local, safe across concurrent AVs)
+        std::chrono::steady_clock::time_point m_avProfWindowStart{};
+        uint64 m_avProfTotalUs = 0;
+        uint64 m_avProfMaxUs = 0;
+        uint32 m_avProfTicks = 0;
+        bool   m_avProfInitialized = false;
     private:
         time_t i_gridExpiry;
         time_t m_curTime;

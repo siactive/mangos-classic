@@ -58,6 +58,9 @@ enum AVTimers
     BG_AV_RYSON_EYE_DURATION_TIMER      = 5 * MINUTE * IN_MILLISECONDS,          // 5m Eye in the Sky stealth-reveal duration
     BG_AV_RYSON_EYE_COOLDOWN_TIMER      = 5 * MINUTE * IN_MILLISECONDS,          // 5m cooldown between Ryson Eye activations
     BG_AV_PHASE4_SYNC_INTERVAL          = 1000,                                  // 1s Map::Update throttle for Phase 4 POD snapshots
+    BG_AV_BOSS_ROOM_CHECK_INTERVAL      = 1000,                                  // 1s throttle for Vanndar/Drek'Thar room leash & aggro sync
+    BG_AV_TACTICAL_NUDGE_DEFAULT_MS     = 120 * IN_MILLISECONDS,                 // default 120s real-player /bg tactical nudge window
+    BG_AV_TACTICAL_NUDGE_DEDUPE_MS      = 10 * IN_MILLISECONDS,                  // 10s same-team/same-type dedupe window
 };
 
 enum AVGenericVariables
@@ -457,6 +460,19 @@ enum AVShredderState : uint8
     SHREDDER_READY,
     SHREDDER_ACTIVE,
     SHREDDER_COOLDOWN
+};
+
+enum AVTacticalNudgeType : uint8
+{
+    NUDGE_NONE = 0,
+    NUDGE_DEFEND_BASE,
+    NUDGE_TRINKET_RECALL,
+    NUDGE_SNOWFALL_KORRAK,
+    NUDGE_ELEMENTAL,
+    NUDGE_CAVALRY,
+    NUDGE_MINES,
+    NUDGE_SHREDDER,
+    NUDGE_PUSH_OFFENSE
 };
 
 enum AVKillCredits
@@ -981,6 +997,10 @@ class BattleGroundAV : public BattleGround
         void   OnShredderDied(PvpTeamIndex team);
         bool   OnRysonEyeActivated(PvpTeamIndex team, WorldObject* source);
 
+        // Phase 5 Real-Player /bg Tactical Nudge write API (World / Map Apply thread ONLY)
+        bool   SetTeamTacticalNudge(PvpTeamIndex team, AVTacticalNudgeType type, uint32 durationMs, ObjectGuid requesterGuid);
+        static char const* GetTacticalNudgeName(AVTacticalNudgeType type);
+
         // Read-only SenseThreads-safe query API (POD/ObjectGuid snapshots updated on Map Update)
         bool             IsEpicAvMode() const;
         uint32           GetTeamQuestProgress(PvpTeamIndex team, uint8 slot) const;
@@ -1018,6 +1038,10 @@ class BattleGroundAV : public BattleGround
         ObjectGuid       GetShredderGuid(PvpTeamIndex team) const;
         void             GetShredderPos(PvpTeamIndex team, float& x, float& y, float& z) const;
         void             GetZinfizzlexPos(float& x, float& y, float& z) const;
+        AVTacticalNudgeType GetTeamTacticalNudge(PvpTeamIndex team, uint32* outRemainingMs = nullptr) const;
+        ObjectGuid       GetTeamTacticalNudgeRequester(PvpTeamIndex team) const;
+        uint32           GetMatchElapsedSec() const;
+        bool             IsEarlyRushProtected() const;
         PvpTeamIndex     GetNodeOwner(AVNodeIds node) const;
         AVStates         GetNodeState(AVNodeIds node) const;
 
@@ -1072,6 +1096,10 @@ class BattleGroundAV : public BattleGround
         void UpdatePhase4State(uint32 diff);
         void SyncPhase4State();
         void CleanupShredder(PvpTeamIndex team, bool enterCooldown);
+
+        // Phase 5 Polish helpers (Boss-room leash/aggro sync, match-end entity cleanup)
+        void UpdateBossRoomGuards();
+        void CleanupAllWarMachineEntities();
 
         uint32 m_teamQuestStatus[PVP_TEAM_COUNT][9];       // [x][y] x=team y=questcounter
 
@@ -1189,6 +1217,14 @@ class BattleGroundAV : public BattleGround
         uint32           m_rysonEyeDurationTimer[PVP_TEAM_COUNT];
         uint32           m_rysonEyeCooldownTimer[PVP_TEAM_COUNT];
         uint32           m_phase4SyncTimer;
+
+        // Phase 5 Boss-room guard timer, match elapsed time & real-player /bg tactical nudges
+        uint32              m_matchElapsedMs;
+        uint32              m_bossRoomCheckTimer;
+        AVTacticalNudgeType m_tacticalNudgeType[PVP_TEAM_COUNT];
+        uint32              m_tacticalNudgeTimerMs[PVP_TEAM_COUNT];
+        ObjectGuid          m_tacticalNudgeRequester[PVP_TEAM_COUNT];
+        uint32              m_tacticalNudgeLastSetTime[PVP_TEAM_COUNT];
 };
 
 #endif

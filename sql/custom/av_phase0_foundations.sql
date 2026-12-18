@@ -66,7 +66,8 @@ WHERE `entry` = 1
 UPDATE `reference_loot_template`
 SET `condition_id` = 60005
 WHERE `entry` = 1
-  AND `item` IN (18142, 18143, 18144, 18145, 18146, 18147, 18206, 18207);
+  AND `item` IN (18142, 18143, 18144, 18145, 18146, 18147, 18206, 18207)
+  AND `condition_id` NOT BETWEEN 60021 AND 60028;
 
 -- -----------------------------------------------------------------------------
 -- 3. Fix AV Creature Loot for 17306 (Stormpike Soldier's Blood) & faction-gate

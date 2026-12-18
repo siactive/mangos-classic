@@ -252,6 +252,7 @@ class ChatHandler
         bool HandleChannelStaticCommand(char* args);
 
         bool HandleDebugAnimCommand(char* args);
+        bool HandleDebugAvNudgeCommand(char* args);
         bool HandleDebugBattlegroundCommand(char* args);
         bool HandleDebugBattlegroundStartCommand(char* args);
         bool HandleDebugListUpdateFieldsCommand(char* args);

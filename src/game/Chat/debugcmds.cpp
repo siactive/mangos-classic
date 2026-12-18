@@ -27,6 +27,9 @@
 #include "Entities/GossipDef.h"
 #include "Tools/Language.h"
 #include "BattleGround/BattleGroundMgr.h"
+#include "BattleGround/BattleGroundAV.h"
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include "Maps/MapManager.h"
 #include "Globals/ObjectMgr.h"
@@ -1872,5 +1875,97 @@ bool ChatHandler::HandleDebugDbscriptGuided(char* args)
         return false;
 
     player->GetMap()->ScriptsStart(ScriptMapType(scriptType), chosenId, source, target);
+    return true;
+}
+
+bool ChatHandler::HandleDebugAvNudgeCommand(char* args)
+{
+    char* teamStr = ExtractLiteralArg(&args);
+    char* typeStr = ExtractLiteralArg(&args);
+    if (!teamStr || !typeStr)
+    {
+        SendSysMessage("Usage: .debug av nudge <a|h> <defend|trinket|korrak|elemental|cavalry|mines|shredder|push|clear> [instanceId]");
+        return false;
+    }
+
+    std::string teamLower(teamStr);
+    std::transform(teamLower.begin(), teamLower.end(), teamLower.begin(),
+        [](unsigned char c) { return char(std::tolower(c)); });
+
+    PvpTeamIndex teamIdx = TEAM_INDEX_NEUTRAL;
+    if (teamLower == "a" || teamLower == "ally" || teamLower == "alliance")
+        teamIdx = TEAM_INDEX_ALLIANCE;
+    else if (teamLower == "h" || teamLower == "horde")
+        teamIdx = TEAM_INDEX_HORDE;
+    else
+    {
+        PSendSysMessage("Invalid team '%s' (use 'a' or 'h').", teamStr);
+        return false;
+    }
+
+    std::string typeLower(typeStr);
+    std::transform(typeLower.begin(), typeLower.end(), typeLower.begin(),
+        [](unsigned char c) { return char(std::tolower(c)); });
+
+    AVTacticalNudgeType nudgeType = NUDGE_NONE;
+    if (typeLower == "defend" || typeLower == "base")
+        nudgeType = NUDGE_DEFEND_BASE;
+    else if (typeLower == "trinket" || typeLower == "recall")
+        nudgeType = NUDGE_TRINKET_RECALL;
+    else if (typeLower == "korrak" || typeLower == "snowfall")
+        nudgeType = NUDGE_SNOWFALL_KORRAK;
+    else if (typeLower == "elemental" || typeLower == "ivus" || typeLower == "lokholar")
+        nudgeType = NUDGE_ELEMENTAL;
+    else if (typeLower == "cavalry" || typeLower == "rams" || typeLower == "wolves")
+        nudgeType = NUDGE_CAVALRY;
+    else if (typeLower == "mines" || typeLower == "mine")
+        nudgeType = NUDGE_MINES;
+    else if (typeLower == "shredder" || typeLower == "zinfizzlex")
+        nudgeType = NUDGE_SHREDDER;
+    else if (typeLower == "push" || typeLower == "attack")
+        nudgeType = NUDGE_PUSH_OFFENSE;
+    else if (typeLower == "clear" || typeLower == "none")
+        nudgeType = NUDGE_NONE;
+    else
+    {
+        PSendSysMessage("Invalid nudge type '%s'.", typeStr);
+        return false;
+    }
+
+    uint32 targetInstanceId = 0;
+    ExtractOptUInt32(&args, targetInstanceId, 0);
+
+    uint32 matched = 0;
+    uint32 appliedCount = 0;
+    char const* teamName = (teamIdx == TEAM_INDEX_ALLIANCE) ? "Alliance" : "Horde";
+    char const* nudgeName = BattleGroundAV::GetTacticalNudgeName(nudgeType);
+
+    sMapMgr.DoForAllMapsWithMapId(30, [&](Map* map)
+    {
+        if (!map || !map->IsBattleGround())
+            return;
+        if (targetInstanceId && map->GetInstanceId() != targetInstanceId)
+            return;
+
+        BattleGround* bg = static_cast<BattleGroundMap*>(map)->GetBG();
+        if (!bg || bg->GetTypeId() != BATTLEGROUND_AV || bg->GetStatus() != STATUS_IN_PROGRESS)
+            return;
+
+        BattleGroundAV* av = static_cast<BattleGroundAV*>(bg);
+        ++matched;
+        bool const applied = av->SetTeamTacticalNudge(teamIdx, nudgeType, BG_AV_TACTICAL_NUDGE_DEFAULT_MS, ObjectGuid());
+        if (applied)
+            ++appliedCount;
+
+        PSendSysMessage("AV inst=%u (players=%u): %s nudge -> %s (%s)",
+            map->GetInstanceId(), uint32(bg->GetPlayersSize()), teamName, nudgeName,
+            applied ? "applied" : "unchanged/deduped");
+    });
+
+    if (matched == 0)
+        PSendSysMessage("No active Alterac Valley instances found%s.", targetInstanceId ? " for requested instanceId" : "");
+    else
+        PSendSysMessage("Updated %u/%u active AV instance(s).", appliedCount, matched);
+
     return true;
 }

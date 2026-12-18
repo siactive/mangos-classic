@@ -52,7 +52,7 @@ WHERE `entry` IN (178725, 178724, 178726, 178545, 178547, 178549);
 
 -- -----------------------------------------------------------------------------
 -- 2. Bind ScriptDevAI ScriptNames, clear AIName = '', and remove superseded
---    creature_ai_scripts rows on all 36 scripted Phase 3 creatures so C++ AI
+--    creature_ai_scripts rows on all 38 scripted Phase 3 creatures so C++ AI
 --    owns rescue/airstrike/taming/assault behavior with 0 CreatureEventAI errors.
 --    Also set InhabitType = 7 (Ground|Water|Air, matching 14947) on all 6
 --    Aerial Units so levitate flying splines work cleanly.

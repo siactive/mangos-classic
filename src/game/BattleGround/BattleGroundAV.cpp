@@ -244,7 +244,9 @@ BattleGroundAV::BattleGroundAV()
       m_spellFocusSpawned(false),
       m_korrakDbGuid(0),
       m_snowfallEverCaptured(false),
-      m_phase4SyncTimer(BG_AV_PHASE4_SYNC_INTERVAL)
+      m_phase4SyncTimer(BG_AV_PHASE4_SYNC_INTERVAL),
+      m_matchElapsedMs(0),
+      m_bossRoomCheckTimer(BG_AV_BOSS_ROOM_CHECK_INTERVAL)
 {
     m_startMessageIds[BG_STARTING_EVENT_FIRST]  = 0;
     m_startMessageIds[BG_STARTING_EVENT_SECOND] = LANG_BG_AV_START_ONE_MINUTE;
@@ -336,6 +338,9 @@ BattleGroundAV::BattleGroundAV()
         m_shredderPos[i][2] = s_zinfizzlexDefaultPos.z;
         m_rysonEyeDurationTimer[i] = 0;
         m_rysonEyeCooldownTimer[i] = 0;
+        m_tacticalNudgeType[i] = NUDGE_NONE;
+        m_tacticalNudgeTimerMs[i] = 0;
+        m_tacticalNudgeLastSetTime[i] = 0;
     }
 
     for (uint8 i = 0; i < BG_AV_MAX_MINES; ++i)
@@ -566,6 +571,8 @@ void BattleGroundAV::HandleCreatureCreate(Creature* creature)
     {
         case BG_AV_NPC_VANNDAR_STORMPIKE:
         case BG_AV_NPC_DREKTHAR:
+        case BG_AV_NPC_DRAKAN:
+        case BG_AV_NPC_DUROS:
         case BG_AV_NPC_ICEWING_MARSHAL:
         case BG_AV_NPC_STONEHEARTH_MARSHAL:
         case BG_AV_NPC_NORTH_MARSHAL:
@@ -1053,6 +1060,27 @@ void BattleGroundAV::Update(uint32 diff)
     if (GetStatus() != STATUS_IN_PROGRESS)
         return;
 
+    m_matchElapsedMs += diff;
+
+    // Expire real-player /bg tactical nudges cleanly on Map Update
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+    {
+        if (m_tacticalNudgeType[t] != NUDGE_NONE)
+        {
+            if (m_tacticalNudgeTimerMs[t] <= diff)
+            {
+                sLog.outBasic("[EpicAV] %s tactical nudge expired: %s (inst=%u).",
+                    t == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde",
+                    GetTacticalNudgeName(m_tacticalNudgeType[t]), GetInstanceId());
+                m_tacticalNudgeType[t] = NUDGE_NONE;
+                m_tacticalNudgeTimerMs[t] = 0;
+                m_tacticalNudgeRequester[t].Clear();
+            }
+            else
+                m_tacticalNudgeTimerMs[t] -= diff;
+        }
+    }
+
     // add points from mine owning, and look if the neutral team can reclaim the mine
     for (uint8 mine = 0; mine < BG_AV_MAX_MINES; ++mine)
     {
@@ -1144,10 +1172,24 @@ void BattleGroundAV::Update(uint32 diff)
 
     if (m_cfgKorrak || m_cfgLandmines || m_cfgShredders || m_cfgSyndicate)
         UpdatePhase4State(diff);
+
+    // Phase 5: Boss-room 45y leash & Marshal/Warmaster/Wolf split-pull sync (preserves ClassicDB EventAI)
+    if (m_cfgClassicMode >= 1 || m_cfgWarMachine)
+    {
+        if (m_bossRoomCheckTimer <= diff)
+        {
+            m_bossRoomCheckTimer = BG_AV_BOSS_ROOM_CHECK_INTERVAL;
+            UpdateBossRoomGuards();
+        }
+        else
+            m_bossRoomCheckTimer -= diff;
+    }
 }
 
 void BattleGroundAV::StartingEventOpenDoors()
 {
+    m_matchElapsedMs = 0;
+    m_bossRoomCheckTimer = BG_AV_BOSS_ROOM_CHECK_INTERVAL;
     if (m_cfgReinforcements)
     {
         GetBgMap()->GetVariableManager().SetVariable(BG_AV_STATE_SCORE_SHOW_H, WORLD_STATE_ADD);
@@ -1247,6 +1289,7 @@ void BattleGroundAV::EndBattleGround(Team winner)
         }
     }
 
+    CleanupAllWarMachineEntities();
 }
 
 bool BattleGroundAV::HandleAreaTrigger(Player* source, uint32 trigger)
@@ -1705,6 +1748,8 @@ void BattleGroundAV::Reset()
     m_zinfizzlexPos[1] = s_zinfizzlexDefaultPos.y;
     m_zinfizzlexPos[2] = s_zinfizzlexDefaultPos.z;
     m_phase4SyncTimer = BG_AV_PHASE4_SYNC_INTERVAL;
+    m_matchElapsedMs = 0;
+    m_bossRoomCheckTimer = BG_AV_BOSS_ROOM_CHECK_INTERVAL;
 
     // set the reputation and honor variables:
     bool isBgWeekend = BattleGroundMgr::IsBgWeekend(GetTypeId());
@@ -1840,6 +1885,10 @@ void BattleGroundAV::Reset()
         m_rysonEyeGuid[i].Clear();
         m_rysonEyeDurationTimer[i] = 0;
         m_rysonEyeCooldownTimer[i] = 0;
+        m_tacticalNudgeType[i] = NUDGE_NONE;
+        m_tacticalNudgeTimerMs[i] = 0;
+        m_tacticalNudgeRequester[i].Clear();
+        m_tacticalNudgeLastSetTime[i] = 0;
     }
 
     // initialize mine variables and active events
@@ -4148,6 +4197,307 @@ void BattleGroundAV::UpdatePhase4State(uint32 diff)
     }
     else
         m_phase4SyncTimer -= diff;
+}
+
+char const* BattleGroundAV::GetTacticalNudgeName(AVTacticalNudgeType type)
+{
+    switch (type)
+    {
+        case NUDGE_DEFEND_BASE:     return "defend";
+        case NUDGE_TRINKET_RECALL:  return "trinket";
+        case NUDGE_SNOWFALL_KORRAK: return "korrak";
+        case NUDGE_ELEMENTAL:       return "elemental";
+        case NUDGE_CAVALRY:         return "cavalry";
+        case NUDGE_MINES:           return "mines";
+        case NUDGE_SHREDDER:        return "shredder";
+        case NUDGE_PUSH_OFFENSE:    return "push";
+        default:                    return "none";
+    }
+}
+
+bool BattleGroundAV::SetTeamTacticalNudge(PvpTeamIndex team, AVTacticalNudgeType type, uint32 durationMs, ObjectGuid requesterGuid)
+{
+    if (team >= PVP_TEAM_COUNT || GetStatus() != STATUS_IN_PROGRESS)
+        return false;
+
+    char const* teamName = (team == TEAM_INDEX_ALLIANCE) ? "Alliance" : "Horde";
+
+    if (type == NUDGE_NONE)
+    {
+        if (m_tacticalNudgeType[team] == NUDGE_NONE)
+            return false;
+
+        m_tacticalNudgeType[team] = NUDGE_NONE;
+        m_tacticalNudgeTimerMs[team] = 0;
+        m_tacticalNudgeRequester[team].Clear();
+        m_tacticalNudgeLastSetTime[team] = 0;
+        sLog.outBasic("[EpicAV] %s tactical nudge cleared (inst=%u).", teamName, GetInstanceId());
+        return true;
+    }
+
+    uint32 const now = WorldTimer::getMSTime();
+    if (m_tacticalNudgeType[team] == type &&
+        m_tacticalNudgeTimerMs[team] > 0 &&
+        WorldTimer::getMSTimeDiff(m_tacticalNudgeLastSetTime[team], now) < BG_AV_TACTICAL_NUDGE_DEDUPE_MS)
+    {
+        return false;
+    }
+
+    uint32 const effectiveMs = durationMs ? durationMs : uint32(BG_AV_TACTICAL_NUDGE_DEFAULT_MS);
+    m_tacticalNudgeType[team] = type;
+    m_tacticalNudgeTimerMs[team] = effectiveMs;
+    m_tacticalNudgeRequester[team] = requesterGuid;
+    m_tacticalNudgeLastSetTime[team] = now;
+
+    sLog.outBasic("[EpicAV] %s tactical nudge set: %s (%us, inst=%u, requester=%s).",
+        teamName, GetTacticalNudgeName(type), effectiveMs / IN_MILLISECONDS, GetInstanceId(),
+        requesterGuid.IsEmpty() ? "console/SOAP" : requesterGuid.GetString().c_str());
+    return true;
+}
+
+AVTacticalNudgeType BattleGroundAV::GetTeamTacticalNudge(PvpTeamIndex team, uint32* outRemainingMs) const
+{
+    if (team >= PVP_TEAM_COUNT || m_tacticalNudgeType[team] == NUDGE_NONE || m_tacticalNudgeTimerMs[team] == 0)
+    {
+        if (outRemainingMs)
+            *outRemainingMs = 0;
+        return NUDGE_NONE;
+    }
+
+    if (outRemainingMs)
+        *outRemainingMs = m_tacticalNudgeTimerMs[team];
+    return m_tacticalNudgeType[team];
+}
+
+ObjectGuid BattleGroundAV::GetTeamTacticalNudgeRequester(PvpTeamIndex team) const
+{
+    if (team >= PVP_TEAM_COUNT || m_tacticalNudgeType[team] == NUDGE_NONE)
+        return ObjectGuid();
+    return m_tacticalNudgeRequester[team];
+}
+
+uint32 BattleGroundAV::GetMatchElapsedSec() const
+{
+    return m_matchElapsedMs / IN_MILLISECONDS;
+}
+
+bool BattleGroundAV::IsEarlyRushProtected() const
+{
+    return m_cfgMinMatchTimeBeforeRushSec > 0 && GetMatchElapsedSec() < m_cfgMinMatchTimeBeforeRushSec;
+}
+
+void BattleGroundAV::UpdateBossRoomGuards()
+{
+    static uint32 const s_allyGuards[] =
+    {
+        BG_AV_NPC_NORTH_MARSHAL,
+        BG_AV_NPC_SOUTH_MARSHAL,
+        BG_AV_NPC_ICEWING_MARSHAL,
+        BG_AV_NPC_STONEHEARTH_MARSHAL,
+    };
+
+    static uint32 const s_hordeGuards[] =
+    {
+        BG_AV_NPC_DRAKAN,
+        BG_AV_NPC_DUROS,
+        BG_AV_NPC_EAST_WARMASTER,
+        BG_AV_NPC_ICEBLOOD_WARMASTER,
+        BG_AV_NPC_TOWERPOINT_WARMASTER,
+        BG_AV_NPC_WEST_WARMASTER,
+    };
+
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+    {
+        uint32 const bossEntry = (t == TEAM_INDEX_ALLIANCE) ? BG_AV_NPC_VANNDAR_STORMPIKE : BG_AV_NPC_DREKTHAR;
+        Creature* boss = GetSingleCreatureFromStorage(bossEntry, true);
+        if (!boss || !boss->IsInWorld() || !boss->IsAlive())
+            continue;
+
+        float homeX = 0.0f, homeY = 0.0f, homeZ = 0.0f;
+        boss->GetRespawnCoord(homeX, homeY, homeZ);
+
+        uint32 const* guardEntries = (t == TEAM_INDEX_ALLIANCE) ? s_allyGuards : s_hordeGuards;
+        size_t const guardCount = (t == TEAM_INDEX_ALLIANCE)
+            ? (sizeof(s_allyGuards) / sizeof(s_allyGuards[0]))
+            : (sizeof(s_hordeGuards) / sizeof(s_hordeGuards[0]));
+
+        Creature* roomMembers[8];
+        size_t memberCount = 0;
+        roomMembers[memberCount++] = boss;
+
+        for (size_t i = 0; i < guardCount && memberCount < 8; ++i)
+        {
+            if (Creature* guard = GetSingleCreatureFromStorage(guardEntries[i], true))
+                if (guard->IsInWorld() && guard->IsAlive())
+                    roomMembers[memberCount++] = guard;
+        }
+
+        // 1. 45y Boss-Room Leash: if General or any live room guard is kited > 45y from General home, evade the room
+        uint32 leashedEntry = 0;
+        for (size_t i = 0; i < memberCount; ++i)
+        {
+            Creature* member = roomMembers[i];
+            if (member->IsInCombat() && member->GetDistance(homeX, homeY, homeZ) > 45.0f)
+            {
+                leashedEntry = member->GetEntry();
+                break;
+            }
+        }
+
+        if (leashedEntry)
+        {
+            for (size_t i = 0; i < memberCount; ++i)
+            {
+                Creature* member = roomMembers[i];
+                if (member->IsInCombat() && member->AI())
+                    member->AI()->EnterEvadeMode();
+            }
+            sLog.outBasic("[EpicAV] %s boss-room leash triggered (entry %u pulled > 45y from General home, inst=%u) -> evading room.",
+                t == TEAM_INDEX_ALLIANCE ? "Alliance" : "Horde", leashedEntry, GetInstanceId());
+            continue;
+        }
+
+        // 2. Split-Pull Belt-and-Suspenders: if General or any live room guard is engaged inside room, pull all idle siblings
+        Unit* roomVictim = nullptr;
+        for (size_t i = 0; i < memberCount; ++i)
+        {
+            Creature* member = roomMembers[i];
+            Unit* victim = member->GetVictim();
+            if (member->IsInCombat() && victim && victim->IsAlive() && victim->IsInWorld() &&
+                member->GetDistance(homeX, homeY, homeZ) <= 45.0f)
+            {
+                roomVictim = victim;
+                break;
+            }
+        }
+
+        if (roomVictim)
+        {
+            for (size_t i = 0; i < memberCount; ++i)
+            {
+                Creature* member = roomMembers[i];
+                if (!member->IsInCombat() && !member->GetVictim() && member->AI() &&
+                    member->GetDistance(homeX, homeY, homeZ) <= 45.0f)
+                {
+                    member->AI()->AttackStart(roomVictim);
+                }
+            }
+        }
+    }
+}
+
+void BattleGroundAV::CleanupAllWarMachineEntities()
+{
+    Map* map = GetBgMap();
+
+    for (uint8 t = 0; t < PVP_TEAM_COUNT; ++t)
+    {
+        PvpTeamIndex const team = PvpTeamIndex(t);
+
+        // Phase 2 Elemental Boss, Altar, Summoner & Acolytes
+        DespawnElementalAltar(team);
+        if (!m_elemBossGuid[t].IsEmpty())
+        {
+            if (map)
+                if (Creature* boss = map->GetCreature(m_elemBossGuid[t]))
+                {
+                    boss->SetActiveObjectState(false);
+                    if (boss->IsAlive())
+                        boss->ForcedDespawn();
+                }
+            m_elemBossGuid[t].Clear();
+        }
+        if (map)
+        {
+            if (!m_elemSummonerGuid[t].IsEmpty())
+                if (Creature* sum = map->GetCreature(m_elemSummonerGuid[t]))
+                    sum->SetActiveObjectState(false);
+            for (uint8 a = 0; a < BG_AV_MAX_ELEM_ACOLYTES; ++a)
+                if (!m_elemAcolyteGuids[t][a].IsEmpty())
+                    if (Creature* ac = map->GetCreature(m_elemAcolyteGuids[t][a]))
+                        ac->SetActiveObjectState(false);
+        }
+
+        // Phase 3 Wing Commanders, Beacons, Aerial Units, Spell Focuses, Cavalry & Ground Assaults
+        for (uint8 w = 0; w < BG_AV_MAX_WING_COMMANDERS; ++w)
+        {
+            DespawnActiveBeacon(team, w);
+            if (!m_aerialUnitGuid[t][w].IsEmpty())
+            {
+                if (map)
+                    if (Creature* flyer = map->GetCreature(m_aerialUnitGuid[t][w]))
+                    {
+                        flyer->SetActiveObjectState(false);
+                        if (flyer->IsAlive())
+                            flyer->ForcedDespawn();
+                    }
+                m_aerialUnitGuid[t][w].Clear();
+            }
+            if (!m_beaconFocusGuid[t][w].IsEmpty())
+            {
+                if (map)
+                    if (GameObject* focus = map->GetGameObject(m_beaconFocusGuid[t][w]))
+                    {
+                        focus->SetActiveObjectState(false);
+                        focus->SetForcedDespawn();
+                        focus->SetRespawnTime(0);
+                        focus->SetLootState(GO_JUST_DEACTIVATED);
+                    }
+                m_beaconFocusGuid[t][w].Clear();
+            }
+            if (map && !m_wingCmdrGuid[t][w].IsEmpty())
+                if (Creature* wc = map->GetCreature(m_wingCmdrGuid[t][w]))
+                    wc->SetActiveObjectState(false);
+        }
+
+        DespawnStabledMounts(team);
+        CleanupCavalryWave(team, false);
+        CleanupGroundAssaultWave(team, false);
+
+        // Phase 4 Landmines, Shredders & Ryson's Eye
+        for (uint8 m = 0; m < BG_AV_MAX_LANDMINES_PER_TEAM; ++m)
+        {
+            if (!m_landmineGuids[t][m].IsEmpty())
+            {
+                if (map)
+                    if (GameObject* mine = map->GetGameObject(m_landmineGuids[t][m]))
+                    {
+                        mine->SetForcedDespawn();
+                        mine->SetRespawnTime(0);
+                        mine->SetLootState(GO_JUST_DEACTIVATED);
+                    }
+                m_landmineGuids[t][m].Clear();
+            }
+            m_landminePos[t][m][0] = 0.0f;
+            m_landminePos[t][m][1] = 0.0f;
+            m_landminePos[t][m][2] = 0.0f;
+        }
+        m_landmineCount[t] = 0;
+
+        CleanupShredder(team, false);
+
+        if (!m_rysonEyeGuid[t].IsEmpty())
+        {
+            if (map)
+                if (Creature* eye = map->GetCreature(m_rysonEyeGuid[t]))
+                {
+                    eye->SetActiveObjectState(false);
+                    if (eye->IsAlive())
+                        eye->ForcedDespawn();
+                }
+            m_rysonEyeGuid[t].Clear();
+        }
+        m_rysonEyeDurationTimer[t] = 0;
+        m_rysonEyeCooldownTimer[t] = 0;
+
+        // Phase 5 Tactical Nudges
+        m_tacticalNudgeType[t] = NUDGE_NONE;
+        m_tacticalNudgeTimerMs[t] = 0;
+        m_tacticalNudgeRequester[t].Clear();
+        m_tacticalNudgeLastSetTime[t] = 0;
+    }
+
+    sLog.outBasic("[EpicAV] Match-end cleanup completed for AV inst=%u (despawned temporary Phase 2-4 entities & cleared nudges).", GetInstanceId());
 }
 
 PvpTeamIndex BattleGroundAV::GetNodeOwner(AVNodeIds node) const
