@@ -41,6 +41,7 @@ class GuildMgr
         Guild* GetGuildByName(std::string const& name) const;
         Guild* GetGuildByLeader(ObjectGuid const& guid) const;
         std::string GetGuildNameById(uint32 guildId) const;
+        size_t GetGuildsCount() const { return m_GuildMap.size(); }
 
         void LoadGuilds();
 };

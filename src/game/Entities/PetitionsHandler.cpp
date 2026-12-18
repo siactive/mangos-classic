@@ -459,8 +459,14 @@ void WorldSession::HandleOfferPetitionOpcode(WorldPacket& recv_data)
     recv_data >> petitionGuid;                              // petition guid
     recv_data >> playerGuid;                                // player guid
 
+    if (_player->GetGuildId())
+        return;
+
+    if (!_player->GetItemByGuid(petitionGuid))
+        return;
+
     Player* player = ObjectAccessor::FindPlayer(playerGuid);
-    if (!player)
+    if (!player || player == _player)
         return;
 
     DEBUG_LOG("OFFER PETITION: petition %s to %s", petitionGuid.GetString().c_str(), playerGuid.GetString().c_str());
@@ -482,6 +488,10 @@ void WorldSession::HandleOfferPetitionOpcode(WorldPacket& recv_data)
         SendGuildCommandResult(GUILD_INVITE_S, _player->GetName(), ERR_ALREADY_INVITED_TO_GUILD_S);
         return;
     }
+
+    auto petitionResult = CharacterDatabase.PQuery("SELECT ownerguid FROM petition WHERE petitionguid = '%u'", petitionGuid.GetCounter());
+    if (!petitionResult || petitionResult->Fetch()[0].GetUInt32() != _player->GetGUIDLow())
+        return;
 
     /// Get petition signs count
     uint8 signs = 0;

@@ -345,6 +345,7 @@ void MailDraft::SendMailTo(MailReceiver const& receiver, MailSender const& sende
         pReceiver->AddNewMailDeliverTime(deliver_time);
 
         Mail* m = new Mail;
+        m->has_items = has_items;
         m->messageID = mailId;
         m->mailTemplateId = GetMailTemplateId();
         m->subject = GetSubject();
