@@ -132,14 +132,27 @@ bool Tracker::AddRoute(const TaxiPathEntry *entry, float discountMulti /*= 0.0f*
     if (!entry)
         return false;
 
-    uint32 cost = entry->price;
+    uint32 cost = 0;
 
     const bool commercial = discountMulti > 0.0f;
 
+    const Team team = m_owner.GetTeam();
+
     // Can't add taxi path without mount display id unless specified otherwise
-    uint32 displayId = sObjectMgr.GetTaxiMountDisplayId(entry->from, m_owner.GetTeam());
-    if (requireModel && !displayId)
-        return false;
+    uint32 displayId = sObjectMgr.GetTaxiMountDisplayId(entry->from, team);
+    if (requireModel)
+    {
+        if (!displayId || !sObjectMgr.GetTaxiMountDisplayId(entry->to, team))
+            return false;
+
+        // ObjectMgr::GetTaxiMountDisplayId falls back to the opposite faction's mount slot when the player's
+        // team slot is 0, so explicitly require both endpoints to allow the player's own faction (e.g. Neutral FMs).
+        TaxiNodesEntry const* fromNode = sTaxiNodesStore.LookupEntry(entry->from);
+        TaxiNodesEntry const* toNode = sTaxiNodesStore.LookupEntry(entry->to);
+        const uint32 teamIdx = (team == ALLIANCE ? 1 : 0);
+        if (!fromNode || !toNode || !fromNode->MountCreatureID[teamIdx] || !toNode->MountCreatureID[teamIdx])
+            return false;
+    }
 
     // Use first route's mount appearance for the entirety of the flight
     if (!m_displayId)
@@ -148,7 +161,7 @@ bool Tracker::AddRoute(const TaxiPathEntry *entry, float discountMulti /*= 0.0f*
     if (commercial)
     {
         // Rounded to the nearest copper
-        cost = uint32(std::lrintf(float(cost) * discountMulti));
+        cost = uint32(std::lrintf(float(entry->price) * discountMulti));
         m_cost += cost;
         // If global preference is set, do not record individual flight costs
         if (sWorld.getConfig(CONFIG_BOOL_LONG_TAXI_PATHS_PERSISTENCE))
@@ -361,7 +374,7 @@ bool Tracker::UpdateRoute(const TaxiPathNodeEntry* entry, PathID& start, PathID&
         // Acknowledge the end of the current route to other systems
         end = route.pathID;
         // Nuke the route from the container
-        m_cost -= route.cost;
+        m_cost = (m_cost >= route.cost) ? (m_cost - route.cost) : 0;
         m_routes.pop_front();
         if (m_routes.empty())
         {

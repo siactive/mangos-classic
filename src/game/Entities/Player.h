@@ -1054,8 +1054,8 @@ class Player : public Unit
 
         void InitTaxiNodes() { m_taxi.InitTaxiNodes(getRace(), GetLevel()); }
 
-        bool ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc = nullptr, uint32 spellid = 0);
-        bool ActivateTaxiPathTo(uint32 path_id, uint32 spellid = 0);
+        bool ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc = nullptr, uint32 spellid = 0, bool freeFlight = false);
+        bool ActivateTaxiPathTo(uint32 path_id, uint32 spellid = 0, bool freeFlight = false);
 
         // New taxi system
         void TaxiFlightResume(bool forceRenewMoveGen = false);

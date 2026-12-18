@@ -396,9 +396,6 @@ bool TaxiMovementGenerator::Resume(Unit& unit)
     {
         Player& player = static_cast<Player&>(unit);
 
-        if (player.GetMountID())
-            player.OnTaxiFlightSplineEnd();
-
         if (!player.OnTaxiFlightSplineUpdate())
             return false;
 
@@ -417,6 +414,14 @@ bool TaxiMovementGenerator::Resume(Unit& unit)
         }
 
         m_pathIndex = player.GetTaxiPathSplineOffset();
+
+        if (!Move(unit))
+        {
+            player.OnTaxiFlightEject(true);
+            return false;
+        }
+
+        return true;
     }
 
     return Move(unit);

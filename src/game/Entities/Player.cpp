@@ -17308,7 +17308,7 @@ void Player::HandleStealthedUnitsDetection()
     }
 }
 
-bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc /*= nullptr*/, uint32 spellid /*= 0*/)
+bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc /*= nullptr*/, uint32 spellid /*= 0*/, bool freeFlight /*= false*/)
 {
     if (nodes.size() < 2)
         return false;
@@ -17395,6 +17395,30 @@ bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc 
         return false;
     }
 
+    // Validate every destination node against invalid/cross-map/instanceable/battleground targets
+    for (size_t i = 1; i < nodes.size(); ++i)
+    {
+        TaxiNodesEntry const* destNode = sTaxiNodesStore.LookupEntry(nodes[i]);
+        MapEntry const* destMap = destNode ? sMapStore.LookupEntry(destNode->map_id) : nullptr;
+        if (!destNode || !destMap)
+        {
+            GetSession()->SendActivateTaxiReply(ERR_TAXINOSUCHPATH);
+            return false;
+        }
+
+        if (npc && (destNode->map_id != GetMapId() || destMap->Instanceable()))
+        {
+            GetSession()->SendActivateTaxiReply(ERR_TAXINOSUCHPATH);
+            return false;
+        }
+
+        if (destMap->IsBattleGround() && !InBattleGround())
+        {
+            GetSession()->SendActivateTaxiReply(ERR_TAXINOSUCHPATH);
+            return false;
+        }
+    }
+
     // Prepare to flight start now
 
     // temporary remove pet
@@ -17406,7 +17430,8 @@ bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc 
     // stop trade (client cancel trade at taxi map open but cheating tools can be used for reopen it)
     TradeCancel(true);
 
-    if (!m_taxiTracker.AddRoutes(nodes, (npc ? GetRepairPriceMultiplier(npc) : 0.0f), !spellid))
+    const float discount = (npc && !freeFlight) ? GetRepairPriceMultiplier(npc) : 0.0f;
+    if (!m_taxiTracker.AddRoutes(nodes, discount, !spellid))
     {
         GetSession()->SendActivateTaxiReply(ERR_TAXIUNSPECIFIEDSERVERERROR);
         return false;
@@ -17432,13 +17457,13 @@ bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc 
     return true;
 }
 
-bool Player::ActivateTaxiPathTo(uint32 path_id, uint32 spellid /*= 0*/)
+bool Player::ActivateTaxiPathTo(uint32 path_id, uint32 spellid /*= 0*/, bool freeFlight /*= false*/)
 {
     TaxiPathEntry const* entry = sTaxiPathStore.LookupEntry(path_id);
     if (!entry)
         return false;
 
-    return ActivateTaxiPathTo({ entry->from, entry->to }, nullptr, spellid);
+    return ActivateTaxiPathTo({ entry->from, entry->to }, nullptr, spellid, freeFlight);
 }
 
 void Player::TaxiFlightResume(bool forceRenewMoveGen /*= false*/)
@@ -17526,10 +17551,12 @@ bool Player::OnTaxiFlightUpdate(const size_t waypointIndex, const bool movement)
 
             // Due to nature of update ticks, we have to check if we have queued up several nodes inbetween updates
             const size_t current = m_taxiTracker.GetCurrentWaypointIndex();
-            const bool start = (!waypointIndex && !m_taxiTracker.GetCurrentWaypoint());
-            if (waypointIndex > current || start)
+            const bool start = !m_taxiTracker.GetCurrentWaypoint();
+            if (waypointIndex > current || (start && waypointIndex >= current))
             {
                 Taxi::Map map = m_taxiTracker.GetMap();
+                if (waypointIndex >= map.size())
+                    return false;
                 for (size_t next = (start ? current : current + 1); next <= waypointIndex; ++next)
                 {
                     const TaxiPathNodeEntry* entry = map.at(next);
@@ -17606,15 +17633,24 @@ bool Player::OnTaxiFlightSplineUpdate()
             // Check if we are starting on the same game level with the spline
             if (first->mapid == mapid)
             {
+                if (GetMountID())
+                    OnTaxiFlightSplineEnd();
+
                 OnTaxiFlightSplineStart(first);
                 return true;
             }
 
+            if (IsBeingTeleportedFar())
+                break;
+
             if (m_taxiTracker.GetState() < Taxi::TRACKER_TRANSFER)
             {
                 OnTaxiFlightSplineEnd();
-                TeleportTo(first->mapid, first->x, first->y, first->z, GetOrientation());
+                if (!TeleportTo(first->mapid, first->x, first->y, first->z, GetOrientation()))
+                    OnTaxiFlightEject(true);
             }
+            else
+                OnTaxiFlightEject(true);
             break;
         }
         default:
@@ -17632,7 +17668,8 @@ void Player::OnTaxiFlightRouteStart(uint32 pathID, bool initial)
 
     if (initial)
     {
-        ModifyMoney(-int32(m_taxiTracker.GetCost()));
+        if (const uint32 cost = m_taxiTracker.GetCost())
+            ModifyMoney(-int32(cost));
 
         if (const TaxiPathEntry* path = sTaxiPathStore.LookupEntry(pathID))
             OnTaxiFlightStart(path);
@@ -17646,8 +17683,8 @@ void Player::OnTaxiFlightRouteEnd(uint32 pathID, bool final)
         if (const TaxiPathEntry* path = sTaxiPathStore.LookupEntry(pathID))
             OnTaxiFlightEnd(path);
     }
-    else
-        ModifyMoney(-int32(m_taxiTracker.GetCost()));
+    else if (const uint32 cost = m_taxiTracker.GetCost())
+        ModifyMoney(-int32(cost));
 }
 
 void Player::OnTaxiFlightRouteProgress(const TaxiPathNodeEntry* node, const TaxiPathNodeEntry* next /*= nullptr*/)
