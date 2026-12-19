@@ -779,7 +779,11 @@ class Spell
         void SetEventTarget(WorldObject* object) { m_eventTarget = object; }
 
         // GO casting preparations
-        void SetFakeCaster(Unit* caster) { m_caster = caster; } // also used by dyngo caster emulation
+        void SetFakeCaster(Unit* caster)
+        {
+            m_caster = caster;
+            m_fakeCasterGuid = caster ? caster->GetObjectGuid() : ObjectGuid();
+        } // also used by dyngo caster emulation
         WorldObject* GetTrueCaster() const { return m_trueCaster; }
         Unit* GetAffectiveCasterOrOwner() const;
 
@@ -797,6 +801,7 @@ class Spell
     protected:
         void SendLoot(ObjectGuid guid, LootType loottype, LockType lockType);
         bool IgnoreItemRequirements() const;                // some item use spells have unexpected reagent data
+        void UpdateFakeCasterPointer();
         void UpdateOriginalCasterPointer();
 
         SpellCastResult PreCastCheck(Aura* triggeredByAura = nullptr);
@@ -806,6 +811,7 @@ class Spell
         std::pair<float, float> GetMinMaxRange(bool strict);
 
         Unit* m_caster;
+        ObjectGuid m_fakeCasterGuid;                        // non-empty when m_caster was assigned via SetFakeCaster()
         ObjectGuid m_castItemGuid;                          // the item is looked up in its owner's inventory at each use
         ObjectGuid m_castItemOwnerGuid;
         bool m_itemCastSpell;
