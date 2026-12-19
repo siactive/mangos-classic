@@ -1382,7 +1382,7 @@ void Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, TargetInfo* target, 
         if (m_trueCaster->CanAttackSpell(unit, m_spellInfo))
         {
             // for delayed spells ignore not visible explicit target, if caster is dead, nothing is visible for him
-            if (unit == m_targets.getUnitTarget() && ((m_trueCaster->IsGameObject() && !unit->IsAlive()) || (!unit->IsVisibleForOrDetect(m_caster, m_caster, false, false, true, true))))
+            if (unit == m_targets.getUnitTarget() && ((m_trueCaster->IsGameObject() && !unit->IsAlive()) || (m_caster && !unit->IsVisibleForOrDetect(m_caster, m_caster, false, false, true, true))))
             {
                 ResetEffectDamageAndHeal();
                 return;
@@ -3045,12 +3045,16 @@ void Spell::cancel()
     if (m_spellState == SPELL_STATE_FINISHED)
         return;
 
+    // Re-validate fake caster pointer in case cancel() is called directly (e.g. SpellEvent::Abort/~SpellEvent)
+    UpdateFakeCasterPointer();
+
     // channeled spells don't display interrupted message even if they are interrupted, possible other cases with no "Interrupted" message
     bool sendInterrupt = !(IsChanneledSpell(m_spellInfo) || m_autoRepeat);
 
-    if (Player* player = m_caster->GetSpellModOwner()) // reset casting time mods
-        if (player->GetSpellModSpell() != this && !m_usedAuraCharges.empty())
-            player->ResetSpellModsDueToCanceledSpell(m_usedAuraCharges);
+    if (m_caster)
+        if (Player* player = m_caster->GetSpellModOwner()) // reset casting time mods
+            if (player->GetSpellModSpell() != this && !m_usedAuraCharges.empty())
+                player->ResetSpellModsDueToCanceledSpell(m_usedAuraCharges);
 
     m_autoRepeat = false;
     switch (m_spellState)
@@ -3070,19 +3074,22 @@ void Spell::cancel()
             sLog.outError("Spell [%u] is interrupted while processing", m_spellInfo->Id);
             // [[fallthrough]]
         case SPELL_STATE_CHANNELING:
-            for (auto& ihit : m_UniqueTargetInfo)
+            if (m_caster)
             {
-                if (ihit.missCondition == SPELL_MISS_NONE)
+                for (auto& ihit : m_UniqueTargetInfo)
                 {
-                    Unit* unit = m_caster->GetObjectGuid() == ihit.targetGUID ? m_caster : ObjectAccessor::GetUnit(*m_caster, ihit.targetGUID);
-                    if (unit && unit->IsAlive())
-                        unit->RemoveAurasByCasterSpell(m_spellInfo->Id, m_caster->GetObjectGuid());
+                    if (ihit.missCondition == SPELL_MISS_NONE)
+                    {
+                        Unit* unit = m_caster->GetObjectGuid() == ihit.targetGUID ? m_caster : ObjectAccessor::GetUnit(*m_caster, ihit.targetGUID);
+                        if (unit && unit->IsAlive())
+                            unit->RemoveAurasByCasterSpell(m_spellInfo->Id, m_caster->GetObjectGuid());
+                    }
                 }
-            }
-            if (m_spellInfo->HasAttribute(SPELL_ATTR_COOLDOWN_ON_EVENT))
-                m_caster->RemoveSpellCooldown(*m_spellInfo, true); // need to clear cooldown in client
+                if (m_spellInfo->HasAttribute(SPELL_ATTR_COOLDOWN_ON_EVENT))
+                    m_caster->RemoveSpellCooldown(*m_spellInfo, true); // need to clear cooldown in client
 
-            SendChannelUpdate(0);
+                SendChannelUpdate(0);
+            }
             SendInterrupted(SPELL_FAILED_INTERRUPTED);
             if (sendInterrupt)
                 SendCastResult(SPELL_FAILED_INTERRUPTED);
@@ -6892,6 +6899,21 @@ void Spell::DelayedChannel()
     SendChannelUpdate(m_timer);
 }
 
+void Spell::UpdateFakeCasterPointer()
+{
+    if (!m_fakeCasterGuid)
+        return;
+
+    if (!m_trueCaster || !m_trueCaster->IsInWorld())
+    {
+        m_caster = nullptr;
+        return;
+    }
+
+    Unit* unit = ObjectAccessor::GetUnit(*m_trueCaster, m_fakeCasterGuid);
+    m_caster = unit && unit->IsInWorld() ? unit : nullptr;
+}
+
 void Spell::UpdateOriginalCasterPointer()
 {
     if (m_originalCasterGUID == m_trueCaster->GetObjectGuid() && m_trueCaster->IsUnit())
@@ -6910,6 +6932,7 @@ void Spell::UpdateOriginalCasterPointer()
 
 void Spell::UpdatePointers()
 {
+    UpdateFakeCasterPointer();
     UpdateOriginalCasterPointer();
 
     m_targets.Update(m_trueCaster);
@@ -7144,8 +7167,9 @@ SpellEvent::SpellEvent(Spell* spell) : BasicEvent()
         }
         else
         {
+            WorldObject* trueCaster = toDelete->GetTrueCaster();
             sLog.outError("~SpellEvent: %s %u tried to delete non-deletable spell %u. Was not deleted, causes memory leak.",
-                          (toDelete->GetCaster()->GetTypeId() == TYPEID_PLAYER ? "Player" : "Creature"), toDelete->GetCaster()->GetGUIDLow(), toDelete->m_spellInfo->Id);
+                          (trueCaster && trueCaster->GetTypeId() == TYPEID_PLAYER ? "Player" : (trueCaster && trueCaster->IsGameObject() ? "GameObject" : "Creature")), trueCaster ? trueCaster->GetGUIDLow() : 0, toDelete->m_spellInfo->Id);
         }
     });
 }
