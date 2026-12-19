@@ -1,7 +1,25 @@
-# C(ontinued)-MaNGOS -- README
+# CMaNGOS Classic — High-Population Living World Fork (`siactive/mangos-classic`)
 [![Windows](../../actions/workflows/windows.yml/badge.svg)](../../actions/workflows/windows.yml) [![Ubuntu](../../actions/workflows/ubuntu.yml/badge.svg)](../../actions/workflows/ubuntu.yml) [![MacOS](../../actions/workflows/macos.yml/badge.svg)](../../actions/workflows/macos.yml)
 
-> **Custom Fork (`siactive/mangos-classic`):** Includes multithreaded PlayerBots sense/think support, thread-safe MoveMap/VMap/GridMap, dynamic overworld mob & resource respawn scaling, World PvP guard defense hooks, raid content phasing, and high-bot-count performance fixes. Paired with [siactive/playerbots](https://github.com/siactive/playerbots) (`local-custom`). See **[CUSTOM_CHANGES.md](CUSTOM_CHANGES.md)** for full details and `mangosd.conf` options.
+> **Paired fork of [`cmangos/mangos-classic`](https://github.com/cmangos/mangos-classic)** engineered to run with **[`siactive/playerbots`](https://github.com/siactive/playerbots)** (`local-custom` branch) for **2,000–2,300+ concurrent Vanilla 1.12.1 PlayerBots**. All new `mangosd.conf` options default to upstream-compatible behavior unless enabled. See **[CUSTOM_CHANGES.md](CUSTOM_CHANGES.md)** for full architecture, soak benchmarks, commit log, and config tables.
+
+## Fork Highlights
+
+- **High-Pop Multithreading (Phase 1+2 + Option 1B):** Thread-safe preloaded `MoveMap` / TLS `dtNavMeshQuery`, `VMap` / `DynamicTree`, atomic `GridMap`, and a 4-phase continent `Map::Update` barrier (`PreSense` → parallel `BotSenseTaskPool` → serial `Apply/Execute`) with read-only sense write-trap guards.
+- **Epic 2005 Alterac Valley (`BattleGround.AV.ClassicMode` `1` / `2`):** Full Vanilla War-Machine and Patch 1.5 mode — Ivus & Lokholar summoning/marches, Wing Commanders & Air Strikes, Cavalry Charges, Ground Assaults, Korrak the Bloodrager, Landmines, Shredders, Syndicate, Racial Trophies, configurable NPC strength/capture timers, and Map 30 profiling.
+- **Living World & Progression Systems:** 4-phase Raid & PvP Vendor Content Phasing (`ContentPhase`), dynamic population-scaled overworld creature & Herbalism/Mining respawn (`DynamicRespawn.*`), multi-tap mineral vein skill-ups, optional free talent respecs (`NoResetTalentsCost`), remote bot combat ticks, and World PvP guard/civilian defense hooks.
+- **Autonomous Dungeon Runtime & Core Stability:** Playerless dungeon map AI updates, 1-way off-mesh dungeon drop links (Wailing Caverns / Maraudon), bot 5/hr instance-cap exemption, autonomous bot escort/follower auto-completion (leaving NPCs intact for real players), and hardened Taxi/Flightmaster, Mail (`has_items`), Guild Petition, LFG Queue, and GameObject `SetFakeCaster` spell-lifetime fixes.
+
+## Paired Build & Custom SQL Quick Start
+
+- **Paired PlayerBots fetch:** With `-DBUILD_PLAYERBOTS=ON`, `src/CMakeLists.txt` automatically fetches `https://github.com/siactive/playerbots.git` (`local-custom`). For offline/pinned local builds, see the `FETCHCONTENT_*` flags in [CUSTOM_CHANGES.md](CUSTOM_CHANGES.md).
+- **Optional custom world SQL (`classicmangos`, in `sql/custom/`):**
+  - `pvp_content_phase_vendors.sql` — PvP vendor phase gating (for `ContentPhase < 4`)
+  - `av_phase0_foundations.sql` → `av_phase2_elementals.sql` → `av_phase3_warmachine.sql` → `av_phase4_patch15.sql` → `av_phase5_polish.sql` — Epic 2005 Alterac Valley world data (apply in order)
+
+---
+
+## Upstream C(ontinued)-MaNGOS README
 
 This file is part of the CMaNGOS Project. See [AUTHORS](AUTHORS.md) and [COPYRIGHT](COPYRIGHT.md) files for Copyright information
 
