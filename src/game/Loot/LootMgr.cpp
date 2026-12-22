@@ -999,8 +999,11 @@ void Loot::AddItem(uint32 itemid, uint32 count, uint32 randomSuffix, int32 rando
 // Calls processor of corresponding LootTemplate (which handles everything including references)
 bool Loot::FillLoot(uint32 loot_id, LootStore const& store, Player* lootOwner, bool /*personal*/, bool noEmptyError)
 {
-    // Must be provided
-    if (!lootOwner)
+    bool const isWieldLootPreRoll = !lootOwner && m_lootTarget && m_lootTarget->GetTypeId() == TYPEID_UNIT &&
+        static_cast<Creature*>(m_lootTarget)->GetSettings().HasFlag(CreatureStaticFlags::CAN_WIELD_LOOT);
+
+    // Must be provided except when pre-rolling spawn loot for CAN_WIELD_LOOT creatures
+    if (!lootOwner && !isWieldLootPreRoll)
         return false;
 
     LootTemplate const* tab = store.GetLootFor(loot_id);
@@ -1016,10 +1019,28 @@ bool Loot::FillLoot(uint32 loot_id, LootStore const& store, Player* lootOwner, b
 
     tab->Process(*this, lootOwner, store.IsRatesAllowed()); // Processing is done there, callback via Loot::AddItem()
 
+    if (lootOwner)
+        ApplyLootRights();
+
+    return true;
+}
+
+void Loot::ApplyLootRights()
+{
     // fill the loot owners right here so its impossible from this point to change loot result
     Player* masterLooter = nullptr;
     if (m_lootMethod == MASTER_LOOT)
         masterLooter = ObjectAccessor::FindPlayer(m_masterOwnerGuid);
+
+    m_haveItemOverThreshold = false;
+
+    for (auto lootItem : m_lootItems)
+    {
+        lootItem->allowedGuid.clear();
+        lootItem->currentLooterPass = false;
+        lootItem->isUnderThreshold = false;
+        lootItem->isBlocked = false;
+    }
 
     for (auto playerGuid : m_ownerSet)
     {
@@ -1049,6 +1070,7 @@ bool Loot::FillLoot(uint32 loot_id, LootStore const& store, Player* lootOwner, b
             lootItem->isUnderThreshold = true;
         else
         {
+            m_haveItemOverThreshold = true;
             switch (m_lootMethod)
             {
                 case MASTER_LOOT:
@@ -1072,8 +1094,43 @@ bool Loot::FillLoot(uint32 loot_id, LootStore const& store, Player* lootOwner, b
             }
         }
     }
+}
 
-    return true;
+void Loot::FinalizeSpawnLoot(Player* player)
+{
+    if (!player || !m_ownerSet.empty() || !m_lootTarget || m_lootTarget->GetTypeId() != TYPEID_UNIT)
+        return;
+
+    Creature* creature = static_cast<Creature*>(m_lootTarget);
+    if (creature->GetSettings().HasFlag(CreatureStaticFlags3::CAN_BE_MULTITAPPED))
+    {
+        for (auto& threatEntry : creature->getThreatManager().getThreatList())
+            if (threatEntry->getTarget()->IsPlayer())
+                m_ownerSet.insert(threatEntry->getTarget()->GetObjectGuid());
+    }
+    else
+        SetGroupLootRight(player);
+
+    if (!m_lootItems.empty() || m_gold > 0)
+    {
+        ApplyLootRights();
+
+        bool isLootedForAll = IsLootedForAll();
+        if (isLootedForAll && sWorld.getConfig(CONFIG_BOOL_CORPSE_EMPTY_LOOT_SHOW))
+        {
+            m_isFakeLoot = true;
+            isLootedForAll = false;
+        }
+
+        if (!isLootedForAll)
+            creature->SetFlag(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_LOOTABLE);
+        else
+            creature->SetLootStatus(CREATURE_LOOT_STATUS_LOOTED);
+        ForceLootAnimationClientUpdate();
+        return;
+    }
+
+    creature->SetLootStatus(CREATURE_LOOT_STATUS_LOOTED);
 }
 
 // Get loot status for a specified player
@@ -1774,6 +1831,10 @@ Loot::Loot(Player* player, Creature* creature, LootType type) :
             if ((creatureInfo->LootId && FillLoot(creatureInfo->LootId, LootTemplates_Creature, player, false)) || creatureInfo->MaxLootGold > 0)
             {
                 GenerateMoneyLoot(creatureInfo->MinLootGold, creatureInfo->MaxLootGold);
+                // CAN_WIELD_LOOT spawn-time pre-roll: defer lootable/fake-loot flags until death assigns a looter
+                if (!player)
+                    break;
+
                 // loot may be anyway empty (loot may be empty or contain items that no one have right to loot)
                 bool isLootedForAll = IsLootedForAll();
                 if (isLootedForAll)
@@ -1793,6 +1854,9 @@ Loot::Loot(Player* player, Creature* creature, LootType type) :
                 ForceLootAnimationClientUpdate();
                 break;
             }
+
+            if (!player)
+                break;
 
             sLog.outDebug("Loot::CreateLoot> cannot create corpse loot, FillLoot failed with loot id(%u)!", creatureInfo->LootId);
             creature->SetLootStatus(CREATURE_LOOT_STATUS_LOOTED);

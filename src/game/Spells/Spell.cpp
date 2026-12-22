@@ -4666,6 +4666,46 @@ Unit* Spell::GetPrefilledUnitTargetOrUnitTarget(SpellEffectIndex effIndex) const
     return m_targets.getUnitTarget();
 }
 
+static bool IsLearnPetSpellValidForPet(Pet const* pet, uint32 learnSpellId)
+{
+    if (!pet)
+        return false;
+
+    bool hasDemonSkillLine = false;
+    CreatureInfo const* cInfo = pet->GetCreatureInfo();
+    SkillLineAbilityMapBounds bounds = sSpellMgr.GetSkillLineAbilityMapBoundsBySpellId(learnSpellId);
+    for (SkillLineAbilityMap::const_iterator itr = bounds.first; itr != bounds.second; ++itr)
+    {
+        switch (itr->second->skillId)
+        {
+            case SKILL_PET_IMP:
+                hasDemonSkillLine = true;
+                if (cInfo && cInfo->Family == CREATURE_FAMILY_IMP)
+                    return true;
+                break;
+            case SKILL_PET_FELHUNTER:
+                hasDemonSkillLine = true;
+                if (cInfo && cInfo->Family == CREATURE_FAMILY_FELHUNTER)
+                    return true;
+                break;
+            case SKILL_PET_VOIDWALKER:
+                hasDemonSkillLine = true;
+                if (cInfo && cInfo->Family == CREATURE_FAMILY_VOIDWALKER)
+                    return true;
+                break;
+            case SKILL_PET_SUCCUBUS:
+                hasDemonSkillLine = true;
+                if (cInfo && cInfo->Family == CREATURE_FAMILY_SUCCUBUS)
+                    return true;
+                break;
+            default:
+                break;
+        }
+    }
+
+    return !hasDemonSkillLine;
+}
+
 SpellCastResult Spell::CheckCast(bool strict)
 {
     // check cooldowns to prevent cheating (ignore passive spells, that client side visual only)
@@ -5390,6 +5430,9 @@ SpellCastResult Spell::CheckCast(bool strict)
                 if (!learn_spellproto)
                     return SPELL_FAILED_NOT_KNOWN;
 
+                if (!IsLearnPetSpellValidForPet(pet, learn_spellproto->Id))
+                    return SPELL_FAILED_BAD_TARGETS;
+
                 if (!pet->CanTakeMoreActiveSpells(learn_spellproto->Id))
                     return SPELL_FAILED_TOO_MANY_SKILLS;
 
@@ -5412,6 +5455,9 @@ SpellCastResult Spell::CheckCast(bool strict)
 
                 if (!learn_spellproto)
                     return SPELL_FAILED_NOT_KNOWN;
+
+                if (!IsLearnPetSpellValidForPet(pet, learn_spellproto->Id))
+                    return SPELL_FAILED_BAD_TARGETS;
 
                 if (!pet->CanTakeMoreActiveSpells(learn_spellproto->Id))
                     return SPELL_FAILED_TOO_MANY_SKILLS;

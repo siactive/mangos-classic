@@ -403,6 +403,7 @@ class Loot
         TimePoint const& GetCreateTime() const { return m_createTime; }
 
         std::tuple<uint32, uint32, uint32> GetQualifiedWeapons();
+        void FinalizeSpawnLoot(Player* player);
 
         bool IsLootedFor(Player const* player) const;
 
@@ -423,6 +424,7 @@ class Loot
         void NotifyItemRemoved(Player* player, uint32 lootIndex) const;
         void GroupCheck();
         void SetGroupLootRight(Player* player);
+        void ApplyLootRights();
         void GenerateMoneyLoot(uint32 minAmount, uint32 maxAmount);
         bool FillLoot(uint32 loot_id, LootStore const& store, Player* lootOwner, bool personal, bool noEmptyError = false);
         void ForceLootAnimationClientUpdate() const;

@@ -1102,7 +1102,11 @@ void Creature::PrepareBodyLootState(Unit* killer)
 {
     // if can weild loot - already generated on spawn
     if (GetSettings().HasFlag(CreatureStaticFlags::CAN_WIELD_LOOT) && m_loot != nullptr && m_loot->GetLootType() == LOOT_CORPSE)
+    {
+        if (Player* looter = GetSettings().HasFlag(CreatureStaticFlags3::CAN_BE_MULTITAPPED) ? dynamic_cast<Player*>(killer) : GetLootRecipient())
+            m_loot->FinalizeSpawnLoot(looter);
         return;
+    }
 
     // loot may already exist (pickpocket case)
     delete m_loot;
