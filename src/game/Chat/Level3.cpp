@@ -6182,6 +6182,313 @@ bool ChatHandler::HandleInstanceSaveDataCommand(char* /*args*/)
     return true;
 }
 
+bool ChatHandler::HandleInstanceResetCommand(char* /*args*/)
+{
+    auto resolveDungeonExit = [](Player const* p, uint32 dungeonMapId, WorldLocation& outLoc) -> bool
+    {
+        if (p->GetLastDungeonExit(dungeonMapId, outLoc))
+            return true;
+
+        bool const hasWorkshopKey = p->HasItemCount(6893, 1);
+        AreaTrigger const* at = sObjectMgr.GetBestDungeonExitTrigger(dungeonMapId, p->GetPositionX(), p->GetPositionY(), p->GetPositionZ(), hasWorkshopKey);
+        if (!at)
+            return false;
+
+        outLoc = WorldLocation(at->target_mapId, at->target_X, at->target_Y, at->target_Z, at->target_Orientation);
+        return true;
+    };
+
+    auto countResettableNormalBinds = [](Player* p, Group* grp) -> uint32
+    {
+        uint32 count = 0;
+        if (grp)
+        {
+            for (auto const& pair : grp->GetBoundInstances())
+            {
+                MapEntry const* entry = sMapStore.LookupEntry(pair.first);
+                if (entry && entry->map_type != MAP_RAID && pair.second.state && pair.second.state->CanReset())
+                    ++count;
+            }
+        }
+        else
+        {
+            for (auto const& pair : p->GetBoundInstances())
+            {
+                MapEntry const* entry = sMapStore.LookupEntry(pair.first);
+                if (entry && entry->map_type != MAP_RAID && pair.second.state && pair.second.state->CanReset())
+                    ++count;
+            }
+        }
+        return count;
+    };
+
+    Player* player = m_session ? m_session->GetPlayer() : nullptr;
+    if (!player || !player->IsInWorld() || player->IsBeingTeleported())
+    {
+        SendSysMessage("Cannot reset instances right now while zoning.");
+        SetSentErrorMessage(true);
+        return false;
+    }
+
+    if (player->IsTaxiFlying())
+    {
+        SendSysMessage("Cannot reset instances while on a flight path.");
+        SetSentErrorMessage(true);
+        return false;
+    }
+
+    if (player->IsInCombat())
+    {
+        SendSysMessage("Cannot reset instances while in combat.");
+        SetSentErrorMessage(true);
+        return false;
+    }
+
+    Map* playerMap = player->GetMap();
+    if (playerMap->IsBattleGround())
+    {
+        SendSysMessage("Cannot reset instances while inside a battleground.");
+        SetSentErrorMessage(true);
+        return false;
+    }
+
+    if (playerMap->IsRaid())
+    {
+        SendSysMessage("Cannot reset normal dungeons while inside a raid instance.");
+        SetSentErrorMessage(true);
+        return false;
+    }
+
+    bool const leaderInDungeon = playerMap->IsNoRaid();
+    if (leaderInDungeon && !player->IsAlive())
+    {
+        SendSysMessage("Release spirit or resurrect before resetting while dead inside a dungeon.");
+        SetSentErrorMessage(true);
+        return false;
+    }
+
+    std::vector<std::pair<Player*, WorldLocation>> evacList;
+    WorldLocation leaderExitLoc;
+    if (leaderInDungeon)
+    {
+        if (InstanceData* inst = playerMap->GetInstanceData())
+        {
+            if (inst->IsEncounterInProgress())
+            {
+                SendSysMessage("Cannot reset instances while an encounter is in progress.");
+                SetSentErrorMessage(true);
+                return false;
+            }
+        }
+
+        if (!resolveDungeonExit(player, playerMap->GetId(), leaderExitLoc))
+        {
+            SendSysMessage("Could not determine a safe exit portal for this dungeon.");
+            SetSentErrorMessage(true);
+            return false;
+        }
+
+        evacList.emplace_back(player, leaderExitLoc);
+    }
+
+    Group* group = player->GetGroup();
+    if (group)
+    {
+        if (group->IsBattleGroup())
+        {
+            SendSysMessage("Cannot reset instances while in a battleground group.");
+            SetSentErrorMessage(true);
+            return false;
+        }
+
+        if (!group->IsLeader(player->GetObjectGuid()))
+        {
+            SendSysMessage("Only the group leader can reset instances.");
+            SetSentErrorMessage(true);
+            return false;
+        }
+
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            if (ObjectAccessor::FindPlayer(slot.guid))
+                continue;
+
+            if (InstanceGroupBind* bind = group->GetBoundInstance(slot.lastMap))
+            {
+                MapEntry const* entry = sMapStore.LookupEntry(slot.lastMap);
+                if (entry && entry->map_type != MAP_RAID && bind->state && bind->state->CanReset())
+                {
+                    SendSysMessage("Cannot reset: an offline party member is still inside a dungeon instance.");
+                    SetSentErrorMessage(true);
+                    return false;
+                }
+            }
+        }
+
+        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+        {
+            Player* member = itr->getSource();
+            if (!member || member == player)
+                continue;
+
+            if (member->IsInCombat())
+            {
+                PSendSysMessage("Cannot reset instances while %s is in combat.", member->GetName());
+                SetSentErrorMessage(true);
+                return false;
+            }
+
+            if (member->IsBeingTeleported())
+            {
+                MapEntry const* destEntry = sMapStore.LookupEntry(member->GetTeleportDest().mapid);
+                if (destEntry && destEntry->IsNonRaidDungeon())
+                {
+                    PSendSysMessage("Cannot reset while %s is zoning into a dungeon. Try again in a moment.", member->GetName());
+                    SetSentErrorMessage(true);
+                    return false;
+                }
+                continue;
+            }
+
+            if (!member->IsInWorld())
+                continue;
+
+            Map* mMap = member->GetMap();
+            if (!mMap->IsNoRaid())
+                continue;
+
+            if (InstanceData* inst = mMap->GetInstanceData())
+            {
+                if (inst->IsEncounterInProgress())
+                {
+                    SendSysMessage("Cannot reset instances while an encounter is in progress.");
+                    SetSentErrorMessage(true);
+                    return false;
+                }
+            }
+
+            WorldLocation memberExitLoc;
+            if (leaderInDungeon && mMap->GetId() == playerMap->GetId())
+            {
+                memberExitLoc = leaderExitLoc;
+            }
+            else if (!leaderInDungeon && playerMap->IsContinent() &&
+                     sObjectMgr.GetNearestPairedExitTrigger(mMap->GetId(), playerMap->GetId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), 120.0f) != nullptr)
+            {
+                memberExitLoc = WorldLocation(player->GetMapId(), player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), player->GetOrientation());
+            }
+            else if (!resolveDungeonExit(member, mMap->GetId(), memberExitLoc))
+            {
+                PSendSysMessage("Could not determine a safe exit portal for %s.", member->GetName());
+                SetSentErrorMessage(true);
+                return false;
+            }
+
+            evacList.emplace_back(member, memberExitLoc);
+        }
+    }
+
+    uint32 const beforeBinds = countResettableNormalBinds(player, group);
+    if (evacList.empty() && beforeBinds == 0)
+    {
+        SendSysMessage("No active dungeon instances to reset.");
+        return true;
+    }
+
+    for (auto const& pair : evacList)
+    {
+        Player* member = pair.first;
+        WorldLocation const& loc = pair.second;
+        member->TaxiFlightInterrupt();
+        if (!member->TeleportTo(loc.mapid, loc.coord_x, loc.coord_y, loc.coord_z, loc.orientation))
+        {
+            sLog.outError("HandleInstanceResetCommand: failed to evacuate %s from map %u to map %u (%.1f, %.1f, %.1f)",
+                member->GetGuidStr().c_str(), member->IsInWorld() ? member->GetMapId() : 0, loc.mapid, loc.coord_x, loc.coord_y, loc.coord_z);
+            PSendSysMessage("Failed to evacuate %s from the dungeon; reset aborted.", member->GetName());
+            SetSentErrorMessage(true);
+            return false;
+        }
+    }
+
+    if (group)
+        group->ResetInstances(INSTANCE_RESET_ALL, player);
+    else
+        player->ResetInstances(INSTANCE_RESET_ALL);
+
+    uint32 const afterBinds = countResettableNormalBinds(player, group);
+    uint32 const resetCount = beforeBinds > afterBinds ? (beforeBinds - afterBinds) : 0;
+
+    if (!evacList.empty())
+        PSendSysMessage("Evacuated %u party member(s) outside the portal and reset %u normal dungeon(s).", uint32(evacList.size()), resetCount);
+    else if (resetCount > 0)
+        PSendSysMessage("Reset %u normal dungeon(s).", resetCount);
+    else
+        SendSysMessage("No resettable normal dungeon instances remained.");
+
+    if (uint32 const maxPerHour = sWorld.getConfig(CONFIG_UINT32_INSTANCE_MAX_PER_HOUR))
+        PSendSysMessage("Hourly instances entered: %u / %u", player->GetEnteredInstancesCount(), maxPerHour);
+
+    return true;
+}
+
+bool ChatHandler::HandleInstanceStatusCommand(char* /*args*/)
+{
+    Player* player = m_session ? m_session->GetPlayer() : nullptr;
+    if (!player)
+        return false;
+
+    uint32 const used = player->GetEnteredInstancesCount();
+    uint32 const maxPerHour = sWorld.getConfig(CONFIG_UINT32_INSTANCE_MAX_PER_HOUR);
+    if (maxPerHour == 0)
+        PSendSysMessage("Hourly instances entered: %u / Unlimited", used);
+    else
+        PSendSysMessage("Hourly instances entered: %u / %u", used, maxPerHour);
+
+    uint32 bindCount = 0;
+    time_t const now = time(nullptr);
+    auto printBind = [&](uint32 mapId, DungeonPersistentState* state, bool perm, char const* scope)
+    {
+        if (!state)
+            return;
+        MapEntry const* entry = sMapStore.LookupEntry(mapId);
+        char const* name = entry ? entry->name[GetSessionDbcLocale()] : "Unknown";
+        if (perm || (entry && entry->map_type == MAP_RAID))
+        {
+            time_t const resetTime = state->GetResetTime();
+            std::string timeleft = resetTime > now ? secsToTimeString(resetTime - now, true) : "expired";
+            PSendSysMessage("  [%s Raid Lockout] %s (resets in %s)", scope, name, timeleft.c_str());
+        }
+        else
+        {
+            PSendSysMessage("  [%s Normal] %s (%s)", scope, name, state->CanReset() ? "resettable" : "locked");
+        }
+        ++bindCount;
+    };
+
+    if (Group* group = player->GetGroup())
+    {
+        for (auto const& pair : group->GetBoundInstances())
+            printBind(pair.first, pair.second.state, pair.second.perm, "Group");
+
+        for (auto const& pair : player->GetBoundInstances())
+        {
+            MapEntry const* entry = sMapStore.LookupEntry(pair.first);
+            if (pair.second.perm || (entry && entry->map_type == MAP_RAID))
+                printBind(pair.first, pair.second.state, pair.second.perm, "Solo");
+        }
+    }
+    else
+    {
+        for (auto const& pair : player->GetBoundInstances())
+            printBind(pair.first, pair.second.state, pair.second.perm, "Solo");
+    }
+
+    if (bindCount == 0)
+        SendSysMessage("Active dungeon binds: none");
+
+    return true;
+}
+
 /// Display the list of GMs
 bool ChatHandler::HandleGMListFullCommand(char* /*args*/)
 {

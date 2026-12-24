@@ -1586,6 +1586,7 @@ class Player : public Unit
         static void RemovePetitionsAndSigns(ObjectGuid guid);
 
         bool CanEnterNewInstance(uint32 instanceId);
+        uint32 GetEnteredInstancesCount();
         void AddNewInstanceId(uint32 instanceId);
         void UpdateNewInstanceIdTimers(TimePoint const& now);
 
@@ -1656,6 +1657,21 @@ class Player : public Unit
         void SendExplorationExperience(uint32 Area, uint32 Experience) const;
 
         void ResetInstances(InstanceResetMethod method);
+        void SetLastDungeonExit(uint32 mapId, WorldLocation const& loc)
+        {
+            m_hasLastDungeonExit = true;
+            m_lastDungeonExitMap = mapId;
+            m_lastDungeonExitLoc = loc;
+        }
+        bool GetLastDungeonExit(uint32 mapId, WorldLocation& out) const
+        {
+            if (m_hasLastDungeonExit && m_lastDungeonExitMap == mapId)
+            {
+                out = m_lastDungeonExitLoc;
+                return true;
+            }
+            return false;
+        }
         void SendResetInstanceSuccess(uint32 MapId) const;
         void SendResetInstanceFailed(uint32 reason, uint32 MapId) const;
 
@@ -2624,6 +2640,9 @@ class Player : public Unit
 
         std::unordered_map<uint32, TimePoint> m_enteredInstances;
         uint32 m_createdInstanceClearTimer;
+        bool m_hasLastDungeonExit = false;
+        uint32 m_lastDungeonExitMap = 0;
+        WorldLocation m_lastDungeonExitLoc;
 
         std::map<uint32, ObjectGuid> m_followAngles;
 

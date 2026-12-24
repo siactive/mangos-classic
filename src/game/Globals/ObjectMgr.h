@@ -616,6 +616,8 @@ class ObjectMgr
         AreaTrigger const* GetGoBackTrigger(uint32 map_id) const;
         AreaTrigger const* GetMapEntranceTrigger(uint32 Map) const;
         std::vector<uint32> GetMapEntranceTriggers(uint32 mapId) const;
+        AreaTrigger const* GetNearestPairedExitTrigger(uint32 dungeonMapId, uint32 overworldMapId, float x, float y, float z, float maxDist = 35.0f) const;
+        AreaTrigger const* GetBestDungeonExitTrigger(uint32 dungeonMapId, float curX, float curY, float curZ, bool hasWorkshopKey) const;
 
         RepRewardRate const* GetRepRewardRate(uint32 factionId) const
         {

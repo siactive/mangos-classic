@@ -584,6 +584,7 @@ void World::LoadConfigSettings(bool reload)
 
     setConfig(CONFIG_UINT32_INSTANCE_RESET_TIME_HOUR, "Instance.ResetTimeHour", 4);
     setConfig(CONFIG_UINT32_INSTANCE_UNLOAD_DELAY,    "Instance.UnloadDelay", 30 * MINUTE * IN_MILLISECONDS);
+    setConfig(CONFIG_UINT32_INSTANCE_MAX_PER_HOUR,    "Instance.MaxPerHour", PLAYER_NEW_INSTANCE_LIMIT_PER_HOUR);
     setConfig(CONFIG_BOOL_DISABLE_INSTANCE_RELOCATE, "Instance.DisableRelocate", false);
     setConfigMinMax(CONFIG_UINT32_CONTENT_PHASE, "ContentPhase", 4, 1, 4);
     setConfig(CONFIG_BOOL_NO_RESET_TALENTS_COST, "NoResetTalentsCost", false);

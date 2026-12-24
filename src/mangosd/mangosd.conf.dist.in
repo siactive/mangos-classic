@@ -692,6 +692,11 @@ LogColors = ""
 #        Default: 0 - false - relocates player after being logged out in instance for more than 15 minutes or instance reset
 #                 1 - true - location is kept
 #
+#    Instance.MaxPerHour
+#        Maximum number of unique normal dungeon instances a player account can enter per hour.
+#        Default: 5 (Blizzlike)
+#                 0 (unlimited)
+#
 #    Quests.LowLevelHideDiff
 #        Quest level difference to hide for player low level quests:
 #        if player_level > quest_level + LowLevelQuestsHideDiff then quest "!" mark not show for quest giver
@@ -861,6 +866,7 @@ Instance.StrictCombatLockdown = 0
 Instance.ResetTimeHour = 4
 Instance.UnloadDelay = 1800000
 Instance.DisableRelocate = 0
+Instance.MaxPerHour = 5
 Quests.LowLevelHideDiff = 5
 Quests.HighLevelHideDiff = 7
 Quests.IgnoreRaid = 0

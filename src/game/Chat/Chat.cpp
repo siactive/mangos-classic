@@ -367,6 +367,8 @@ ChatCommand* ChatHandler::getCommandTable()
         { "unbind",         SEC_ADMINISTRATOR,  false, &ChatHandler::HandleInstanceUnbindCommand,      "", nullptr },
         { "stats",          SEC_ADMINISTRATOR,  true,  &ChatHandler::HandleInstanceStatsCommand,       "", nullptr },
         { "savedata",       SEC_ADMINISTRATOR,  false, &ChatHandler::HandleInstanceSaveDataCommand,    "", nullptr },
+        { "reset",          SEC_PLAYER,         false, &ChatHandler::HandleInstanceResetCommand,       "", nullptr },
+        { "status",         SEC_PLAYER,         false, &ChatHandler::HandleInstanceStatusCommand,      "", nullptr },
         { nullptr,          0,                  false, nullptr,                                        "", nullptr }
     };
 
@@ -936,7 +938,7 @@ ChatCommand* ChatHandler::getCommandTable()
         { "go",             SEC_MODERATOR,      false, nullptr,                                           "", goCommandTable       },
         { "gobject",        SEC_GAMEMASTER,     false, nullptr,                                           "", gobjectCommandTable  },
         { "guild",          SEC_GAMEMASTER,     true,  nullptr,                                           "", guildCommandTable    },
-        { "instance",       SEC_ADMINISTRATOR,  true,  nullptr,                                           "", instanceCommandTable },
+        { "instance",       SEC_PLAYER,         true,  nullptr,                                           "", instanceCommandTable },
         { "learn",          SEC_MODERATOR,      false, nullptr,                                           "", learnCommandTable    },
         { "link",           SEC_ADMINISTRATOR,  false, nullptr,                                           "", linkCommandTable     },
         { "list",           SEC_ADMINISTRATOR,  true,  nullptr,                                           "", listCommandTable     },

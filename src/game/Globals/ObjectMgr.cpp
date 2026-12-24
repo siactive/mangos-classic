@@ -6751,6 +6751,111 @@ std::vector<uint32> ObjectMgr::GetMapEntranceTriggers(uint32 mapId) const
     return triggers;
 }
 
+namespace
+{
+    bool IsPairedDungeonExit(ObjectMgr::AreaTriggerMap const& triggers, uint32 dungeonMapId, uint32 exitAtId, AreaTrigger const& exitAt)
+    {
+        AreaTriggerEntry const* exitDbc = sAreaTriggerStore.LookupEntry(exitAtId);
+        if (!exitDbc || exitDbc->mapid != dungeonMapId)
+            return false;
+
+        MapEntry const* targetMap = sMapStore.LookupEntry(exitAt.target_mapId);
+        if (!targetMap || !targetMap->IsContinent())
+            return false;
+
+        float const maxPairDistSq = 30.0f * 30.0f;
+        for (auto const& entPair : triggers)
+        {
+            if (entPair.second.target_mapId != dungeonMapId)
+                continue;
+
+            AreaTriggerEntry const* entDbc = sAreaTriggerStore.LookupEntry(entPair.first);
+            if (!entDbc || entDbc->mapid != exitAt.target_mapId)
+                continue;
+
+            float const dx = exitAt.target_X - entDbc->x;
+            float const dy = exitAt.target_Y - entDbc->y;
+            float const dz = exitAt.target_Z - entDbc->z;
+            if ((dx * dx + dy * dy + dz * dz) <= maxPairDistSq)
+                return true;
+        }
+
+        return false;
+    }
+}
+
+AreaTrigger const* ObjectMgr::GetNearestPairedExitTrigger(uint32 dungeonMapId, uint32 overworldMapId, float x, float y, float z, float maxDist /*= 35.0f*/) const
+{
+    AreaTrigger const* best = nullptr;
+    float bestDistSq = maxDist * maxDist;
+
+    for (auto const& pair : mAreaTriggers)
+    {
+        AreaTrigger const& exitAt = pair.second;
+        if (exitAt.target_mapId != overworldMapId)
+            continue;
+
+        if (!IsPairedDungeonExit(mAreaTriggers, dungeonMapId, pair.first, exitAt))
+            continue;
+
+        float const dx = exitAt.target_X - x;
+        float const dy = exitAt.target_Y - y;
+        float const dz = exitAt.target_Z - z;
+        float const distSq = dx * dx + dy * dy + dz * dz;
+        if (distSq <= bestDistSq)
+        {
+            bestDistSq = distSq;
+            best = &exitAt;
+        }
+    }
+
+    return best;
+}
+
+AreaTrigger const* ObjectMgr::GetBestDungeonExitTrigger(uint32 dungeonMapId, float curX, float curY, float curZ, bool hasWorkshopKey) const
+{
+    AreaTrigger const* best = nullptr;
+    float bestDistSq = std::numeric_limits<float>::max();
+    AreaTrigger const* skippedWorkshop = nullptr;
+
+    for (auto const& pair : mAreaTriggers)
+    {
+        if (!IsPairedDungeonExit(mAreaTriggers, dungeonMapId, pair.first, pair.second))
+            continue;
+
+        // Avoid stranding relogged players outside Gnomeregan Workshop Back Door without the Workshop Key
+        if (dungeonMapId == 90 && pair.first == 525 && !hasWorkshopKey)
+        {
+            skippedWorkshop = &pair.second;
+            continue;
+        }
+
+        // Prefer Uldaman main entrance when relogged without a remembered entry portal
+        if (dungeonMapId == 70 && pair.first == 288)
+            return &pair.second;
+
+        AreaTriggerEntry const* exitDbc = sAreaTriggerStore.LookupEntry(pair.first);
+        if (!exitDbc)
+            continue;
+
+        float const dx = exitDbc->x - curX;
+        float const dy = exitDbc->y - curY;
+        float const dz = exitDbc->z - curZ;
+        float const distSq = dx * dx + dy * dy + dz * dz;
+        if (distSq < bestDistSq)
+        {
+            bestDistSq = distSq;
+            best = &pair.second;
+        }
+    }
+
+    if (best)
+        return best;
+    if (skippedWorkshop)
+        return skippedWorkshop;
+    return GetGoBackTrigger(dungeonMapId);
+}
+
 void ObjectMgr::PackGroupIds()
 {
     // this routine renumbers groups in such a way so they start from 1 and go up

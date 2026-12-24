@@ -2145,6 +2145,12 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
             if (Loot* loot = sLootMgr.GetLoot(this))
                 loot->Release(this);
 
+            if (oldmap && oldmap->IsContinent() && mEntry->IsNonRaidDungeon())
+            {
+                if (AreaTrigger const* exitAt = sObjectMgr.GetNearestPairedExitTrigger(mapid, oldmap->GetId(), GetPositionX(), GetPositionY(), GetPositionZ(), 35.0f))
+                    SetLastDungeonExit(mapid, WorldLocation(exitAt->target_mapId, exitAt->target_X, exitAt->target_Y, exitAt->target_Z, exitAt->target_Orientation));
+            }
+
             // remove from old map now
             if (oldmap)
                 oldmap->Remove(this, false);
@@ -16717,14 +16723,23 @@ void Player::ResetInstances(InstanceResetMethod method)
             }
         }
 
+        bool isEmpty = true;
         // if the map is loaded, reset it
         if (Map* map = sMapMgr.FindMap(state->GetMapId(), state->GetInstanceId()))
             if (map->IsDungeon())
-                ((DungeonMap*)map)->Reset(method);
+                isEmpty = ((DungeonMap*)map)->Reset(method);
 
-        // since this is a solo instance there should not be any players inside
         if (method == INSTANCE_RESET_ALL)
-            SendResetInstanceSuccess(state->GetMapId());
+        {
+            if (isEmpty)
+                SendResetInstanceSuccess(state->GetMapId());
+            else
+            {
+                SendResetInstanceFailed(0, state->GetMapId());
+                ++itr;
+                continue;
+            }
+        }
 
         state->DeleteFromDB();
         m_boundInstances.erase(itr++);
@@ -21049,10 +21064,22 @@ bool Player::CanEnterNewInstance(uint32 instanceId)
         return true;
 #endif
 
+    UpdateNewInstanceIdTimers(std::chrono::time_point_cast<std::chrono::milliseconds>(Clock::now()));
+
+    uint32 const maxPerHour = sWorld.getConfig(CONFIG_UINT32_INSTANCE_MAX_PER_HOUR);
+    if (maxPerHour == 0)
+        return true;
+
     if (m_enteredInstances.find(instanceId) != m_enteredInstances.end())
         return true;
 
-    return m_enteredInstances.size() < PLAYER_NEW_INSTANCE_LIMIT_PER_HOUR;
+    return m_enteredInstances.size() < maxPerHour;
+}
+
+uint32 Player::GetEnteredInstancesCount()
+{
+    UpdateNewInstanceIdTimers(std::chrono::time_point_cast<std::chrono::milliseconds>(Clock::now()));
+    return static_cast<uint32>(m_enteredInstances.size());
 }
 
 // when instance was entered
