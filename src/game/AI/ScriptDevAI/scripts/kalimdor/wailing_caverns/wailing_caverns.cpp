@@ -87,15 +87,19 @@ void instance_wailing_caverns::SetData(uint32 uiType, uint32 uiData)
             break;
     }
 
-    // Set to special in order to start the escort event; only if all four bosses are done
-    if (m_auiEncounter[0] == DONE && m_auiEncounter[1] == DONE && m_auiEncounter[2] == DONE && m_auiEncounter[3] == DONE && (m_auiEncounter[4] == NOT_STARTED || m_auiEncounter[4] == FAIL))
+    // Set to special in order to start the escort event; only if all four bosses are done and the Disciple is not dead
+    Creature* pDisciple = GetSingleCreatureFromStorage(NPC_DISCIPLE);
+    bool const discipleDead = (pDisciple && !pDisciple->IsAlive()) ||
+        (uiType == TYPE_DISCIPLE && uiData == FAIL && (!pDisciple || !pDisciple->IsAlive()));
+
+    if (!discipleDead &&
+        m_auiEncounter[0] == DONE && m_auiEncounter[1] == DONE &&
+        m_auiEncounter[2] == DONE && m_auiEncounter[3] == DONE &&
+        (m_auiEncounter[4] == NOT_STARTED || m_auiEncounter[4] == FAIL))
     {
         // Yell intro text; only the first time
-        if (m_auiEncounter[4] == NOT_STARTED)
-        {
-            if (Creature* pDisciple = GetSingleCreatureFromStorage(NPC_DISCIPLE))
-                DoBroadcastText(SAY_INTRO, pDisciple);
-        }
+        if (m_auiEncounter[4] == NOT_STARTED && pDisciple)
+            DoBroadcastText(SAY_INTRO, pDisciple);
 
         m_auiEncounter[4] = SPECIAL;
     }

@@ -296,6 +296,16 @@ namespace MMAP
             return false;
         }
 
+        if (dtMeshTile const* tile = mmapData->navMesh->getTileByRef(tileRef))
+        {
+            dtPolyRef const baseRef = mmapData->navMesh->getPolyRefBase(tile);
+            for (int i = header->offMeshBase; i < header->polyCount; ++i)
+            {
+                if (tile->polys[i].getType() == DT_POLYTYPE_OFFMESH_CONNECTION && tile->polys[i].flags == 0xFF)
+                    mmapData->navMesh->setPolyFlags(baseRef | static_cast<dtPolyRef>(i), NAV_GROUND);
+            }
+        }
+
         mmapData->mmapLoadedTiles.insert(std::pair<uint32, dtTileRef>(packedGridPos, tileRef));
         ++loadedTiles;
         DEBUG_FILTER_LOG(LOG_FILTER_MAP_LOADING, "MMAP:loadMap: Loaded mmtile %03i[%02i,%02i] into %03i[%02i,%02i]", mapId, x, y, mapId, header->x, header->y);

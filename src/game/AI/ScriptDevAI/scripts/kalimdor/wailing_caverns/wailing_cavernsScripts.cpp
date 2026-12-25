@@ -153,6 +153,14 @@ struct npc_disciple_of_naralexAI : public npc_escortAI
             m_instance->SetData(TYPE_DISCIPLE, FAIL);
     }
 
+    void JustDied(Unit* killer) override
+    {
+        npc_escortAI::JustDied(killer);
+
+        if (m_instance && m_instance->GetData(TYPE_DISCIPLE) != DONE)
+            m_instance->SetData(TYPE_DISCIPLE, FAIL);
+    }
+
     void AttackedBy(Unit* pAttacker) override
     {
         if (!m_bIsFirstHit)
