@@ -37,6 +37,7 @@ GuildMgr::~GuildMgr()
 
 void GuildMgr::AddGuild(Guild* guild)
 {
+    std::unique_lock<std::shared_mutex> lock(m_guildMapMutex);
     MaNGOS::unique_trackable_ptr<Guild>& ptr = m_GuildMap[guild->GetId()];
     ptr.reset(guild);
     guild->SetWeakPtr(ptr);
@@ -44,11 +45,13 @@ void GuildMgr::AddGuild(Guild* guild)
 
 void GuildMgr::RemoveGuild(uint32 guildId)
 {
+    std::unique_lock<std::shared_mutex> lock(m_guildMapMutex);
     m_GuildMap.erase(guildId);
 }
 
 Guild* GuildMgr::GetGuildById(uint32 guildId) const
 {
+    std::shared_lock<std::shared_mutex> lock(m_guildMapMutex);
     GuildMap::const_iterator itr = m_GuildMap.find(guildId);
     if (itr != m_GuildMap.end())
         return itr->second.get();
@@ -58,6 +61,7 @@ Guild* GuildMgr::GetGuildById(uint32 guildId) const
 
 Guild* GuildMgr::GetGuildByName(std::string const& name) const
 {
+    std::shared_lock<std::shared_mutex> lock(m_guildMapMutex);
     for (const auto& itr : m_GuildMap)
         if (itr.second->GetName() == name)
             return itr.second.get();
@@ -67,6 +71,7 @@ Guild* GuildMgr::GetGuildByName(std::string const& name) const
 
 Guild* GuildMgr::GetGuildByLeader(ObjectGuid const& guid) const
 {
+    std::shared_lock<std::shared_mutex> lock(m_guildMapMutex);
     for (const auto& itr : m_GuildMap)
         if (itr.second->GetLeaderGuid() == guid)
             return itr.second.get();
@@ -76,6 +81,7 @@ Guild* GuildMgr::GetGuildByLeader(ObjectGuid const& guid) const
 
 std::string GuildMgr::GetGuildNameById(uint32 guildId) const
 {
+    std::shared_lock<std::shared_mutex> lock(m_guildMapMutex);
     GuildMap::const_iterator itr = m_GuildMap.find(guildId);
     if (itr != m_GuildMap.end())
         return itr->second->GetName();

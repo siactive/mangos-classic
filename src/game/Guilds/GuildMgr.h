@@ -21,6 +21,7 @@
 
 #include "Common.h"
 #include "Util/UniqueTrackablePtr.h"
+#include <shared_mutex>
 
 class Guild;
 class ObjectGuid;
@@ -30,6 +31,7 @@ class GuildMgr
         typedef std::unordered_map<uint32, MaNGOS::unique_trackable_ptr<Guild>> GuildMap;
 
         GuildMap m_GuildMap;
+        mutable std::shared_mutex m_guildMapMutex;
     public:
         GuildMgr();
         ~GuildMgr();
@@ -41,7 +43,7 @@ class GuildMgr
         Guild* GetGuildByName(std::string const& name) const;
         Guild* GetGuildByLeader(ObjectGuid const& guid) const;
         std::string GetGuildNameById(uint32 guildId) const;
-        size_t GetGuildsCount() const { return m_GuildMap.size(); }
+        size_t GetGuildsCount() const { std::shared_lock<std::shared_mutex> lock(m_guildMapMutex); return m_GuildMap.size(); }
 
         void LoadGuilds();
 };

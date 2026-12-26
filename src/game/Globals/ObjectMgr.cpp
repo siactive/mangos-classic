@@ -177,6 +177,7 @@ ObjectMgr::~ObjectMgr()
 
 Group* ObjectMgr::GetGroupById(uint32 id) const
 {
+    std::shared_lock<std::shared_mutex> lock(m_groupMapMutex);
     GroupMap::const_iterator itr = mGroupMap.find(id);
     if (itr != mGroupMap.end())
         return itr->second;
@@ -9776,11 +9777,13 @@ bool ObjectMgr::IsVendorItemValid(bool isTemplate, char const* tableName, uint32
 
 void ObjectMgr::AddGroup(Group* group)
 {
+    std::unique_lock<std::shared_mutex> lock(m_groupMapMutex);
     mGroupMap[group->GetId()] = group ;
 }
 
 void ObjectMgr::RemoveGroup(Group* group)
 {
+    std::unique_lock<std::shared_mutex> lock(m_groupMapMutex);
     mGroupMap.erase(group->GetId());
 }
 

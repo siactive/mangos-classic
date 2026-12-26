@@ -39,6 +39,7 @@
 #include <map>
 #include <climits>
 #include <memory>
+#include <shared_mutex>
 #include <tuple>
 #include <optional>
 
@@ -1274,6 +1275,7 @@ class ObjectMgr
         typedef std::set<uint32> GameObjectForQuestSet;
 
         GroupMap            mGroupMap;
+        mutable std::shared_mutex m_groupMapMutex;
 
         ItemTextMap         mItemTexts;
 
