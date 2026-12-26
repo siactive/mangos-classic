@@ -1741,7 +1741,7 @@ void Aura::HandleAuraModShapeshift(bool apply, bool Real)
     switch (form)
     {
         case FORM_CAT:
-            if (Player::TeamForRace(target->getRace()) == ALLIANCE)
+            if (!target->getRace() || Player::TeamForRace(target->getRace()) == ALLIANCE)
                 displayId = 892;
             else
                 displayId = 8571;
@@ -1754,18 +1754,18 @@ void Aura::HandleAuraModShapeshift(bool apply, bool Real)
             displayId = 2428;
             break;
         case FORM_BEAR:
-            if (Player::TeamForRace(target->getRace()) == ALLIANCE)
+            if (!target->getRace() || Player::TeamForRace(target->getRace()) == ALLIANCE)
                 displayId = 2281;
             else
                 displayId = 2289;
             PowerType = POWER_RAGE;
             break;
         case FORM_GHOUL:
-            if (Player::TeamForRace(target->getRace()) == ALLIANCE)
+            if (!target->getRace() || Player::TeamForRace(target->getRace()) == ALLIANCE)
                 displayId = 10045;
             break;
         case FORM_DIREBEAR:
-            if (Player::TeamForRace(target->getRace()) == ALLIANCE)
+            if (!target->getRace() || Player::TeamForRace(target->getRace()) == ALLIANCE)
                 displayId = 2281;
             else
                 displayId = 2289;
@@ -1788,7 +1788,7 @@ void Aura::HandleAuraModShapeshift(bool apply, bool Real)
             }
             else
             {
-                if (Player::TeamForRace(target->getRace()) == ALLIANCE)
+                if (!target->getRace() || Player::TeamForRace(target->getRace()) == ALLIANCE)
                     displayId = 15374;
                 else
                     displayId = 15375;

@@ -30,6 +30,13 @@
 #include "Entities/Corpse.h"
 #include "Tools/Language.h"
 #include "BattleGround/BattleGroundMgr.h"
+#ifdef ENABLE_PLAYERBOTS
+#include "playerbot/playerbot.h"
+#include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/RandomPlayerbotMgr.h"
+#endif
+#include <algorithm>
+#include <cmath>
 #include <sstream>
 #include <iomanip>
 
@@ -2398,6 +2405,25 @@ void Loot::SetGoldAmount(uint32 _gold)
         m_gold = _gold;
 }
 
+static uint32 ApplyRandomBotGoldMultiplier(Player* plr, uint32 copper)
+{
+#ifdef ENABLE_PLAYERBOTS
+    if (sPlayerbotAIConfig.randomBotGoldMultiplier > 1.0f && copper > 0 &&
+        plr && plr->GetPlayerbotAI() &&
+        !plr->GetPlayerbotAI()->IsRealPlayer() &&
+        !plr->GetPlayerbotAI()->HasRealPlayerMaster() &&
+        sRandomPlayerbotMgr.IsRandomBot(plr))
+    {
+        return static_cast<uint32>(std::min<uint64>(
+            UINT32_MAX,
+            static_cast<uint64>(std::llround(static_cast<double>(copper) * sPlayerbotAIConfig.randomBotGoldMultiplier))));
+    }
+#else
+    (void)plr;
+#endif
+    return copper;
+}
+
 void Loot::SendGold(Player* player)
 {
     // money is taken from a loot window the player has open
@@ -2416,17 +2442,18 @@ void Loot::SendGold(Player* player)
             if (!plr || !plr->GetSession())
                 continue;
 
-            plr->ModifyMoney(money_per_player);
+            uint32 const playerGold = ApplyRandomBotGoldMultiplier(plr, money_per_player);
+            plr->ModifyMoney(playerGold);
 
             WorldPacket data(SMSG_LOOT_MONEY_NOTIFY, 4);
-            data << uint32(money_per_player);
+            data << uint32(playerGold);
 
             plr->GetSession()->SendPacket(data);
         }
     }
     else
     {
-        player->ModifyMoney(m_gold);
+        player->ModifyMoney(ApplyRandomBotGoldMultiplier(player, m_gold));
 
         // Known deviation from WoW Classic Era: do not send SMSG_LOOT_MONEY_NOTIFY for solo money loot
 

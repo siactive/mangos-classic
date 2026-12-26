@@ -229,6 +229,12 @@ bool Pet::LoadPetFromDB(Player* owner, Position const& spawnPos, uint32 petentry
     m_petType = pet_type;
 
     uint32 pet_number = fields[0].GetUInt32();
+    bool repairedZeroPetNumber = false;
+    if (pet_number == 0)
+    {
+        pet_number = sObjectMgr.GeneratePetNumber();
+        repairedZeroPetNumber = true;
+    }
 
     if (owner->IsPetNeedBeTemporaryUnsummoned(nullptr))
     {
@@ -396,6 +402,9 @@ bool Pet::LoadPetFromDB(Player* owner, Position const& spawnPos, uint32 petentry
 
     SynchronizeLevelWithOwner();
 
+    if (repairedZeroPetNumber)
+        CharacterDatabase.PExecute("DELETE FROM character_pet WHERE owner = %u AND id = 0", owner->GetGUIDLow());
+
     SavePetToDB(PET_SAVE_AS_CURRENT, owner);
 
     if (GenericTransport* transport = owner->GetTransport())
@@ -411,6 +420,11 @@ void Pet::SavePetToDB(PetSaveMode mode, Player* owner)
     // save only fully controlled creature
     if (!isControlled())
         return;
+
+    if (!m_charmInfo)
+        return;
+    if (m_charmInfo->GetPetNumber() == 0)
+        m_charmInfo->SetPetNumber(sObjectMgr.GeneratePetNumber(), isControlled());
 
     // current/stable/not_in_slot
     if (mode >= PET_SAVE_AS_CURRENT)

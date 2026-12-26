@@ -1049,6 +1049,9 @@ void BattleGround::RewardQuestComplete(Player* player)
             return;
     }
 
+    if (!sSpellTemplate.LookupEntry<SpellEntry>(quest))
+        return;
+
     RewardSpellCast(player, quest);
 }
 

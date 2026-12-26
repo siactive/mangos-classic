@@ -67,6 +67,7 @@
 #ifdef ENABLE_PLAYERBOTS
 #include "playerbot/playerbot.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/RandomPlayerbotMgr.h"
 #endif
 
 #include <algorithm>
@@ -12879,14 +12880,28 @@ void Player::RewardQuest(Quest const* pQuest, uint32 reward, Object* questGiver,
 
     // Used for client inform but rewarded only in case not max level
     uint32 xp = uint32(pQuest->XPValue(this) * sWorld.getConfig(CONFIG_FLOAT_RATE_XP_QUEST));
+    double botGoldMult = 1.0;
+#ifdef ENABLE_PLAYERBOTS
+    if (sPlayerbotAIConfig.randomBotGoldMultiplier > 1.0f &&
+        GetPlayerbotAI() &&
+        !GetPlayerbotAI()->IsRealPlayer() &&
+        !GetPlayerbotAI()->HasRealPlayerMaster() &&
+        sRandomPlayerbotMgr.IsRandomBot(this))
+    {
+        botGoldMult = sPlayerbotAIConfig.randomBotGoldMultiplier;
+    }
+#endif
 
     if (GetLevel() < sWorld.getConfig(CONFIG_UINT32_MAX_PLAYER_LEVEL))
         GiveXP(xp, nullptr);
     else
-        ModifyMoney(int32(pQuest->GetRewMoneyMaxLevel() * sWorld.getConfig(CONFIG_FLOAT_RATE_DROP_MONEY)));
+        ModifyMoney(int32(pQuest->GetRewMoneyMaxLevel() * sWorld.getConfig(CONFIG_FLOAT_RATE_DROP_MONEY) * botGoldMult));
 
     // Give player extra money if GetRewOrReqMoney > 0 and get ReqMoney if negative
-    ModifyMoney(pQuest->GetRewOrReqMoney());
+    int32 rewMoney = pQuest->GetRewOrReqMoney();
+    if (rewMoney > 0 && botGoldMult > 1.0)
+        rewMoney = static_cast<int32>(std::min<int64>(INT32_MAX, std::llround(static_cast<double>(rewMoney) * botGoldMult)));
+    ModifyMoney(rewMoney);
 
     // Send reward mail
     if (uint32 mail_template_id = pQuest->GetRewMailTemplateId())
@@ -20853,6 +20868,8 @@ void Player::AddCooldown(SpellEntry const& spellEntry, ItemPrototype const* item
         auto& cdData = cdDataItr->second;
         if (!cdData->IsPermanent() && (!cdData->IsSpellCDExpired(GetMap()->GetCurrentClockTime()) || !cdData->IsCatCDExpired(GetMap()->GetCurrentClockTime())))
         {
+            if (!permanent && !forcedDuration && !recTime && !categoryRecTime)
+                return;
             sLog.outError("Player::AddCooldown> Spell(%u) try to add and already existing cooldown %u?", spellEntry.Id, forcedDuration);
             return;
         }

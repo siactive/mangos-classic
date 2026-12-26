@@ -320,7 +320,15 @@ void FixedPathMovementGenerator::AddToPathPauseTime(int32 waitTimeDiff, bool for
 
 void TaxiMovementGenerator::Initialize(Unit& unit)
 {
-    AbstractPathMovementGenerator::Initialize(unit);
+    // Stop any previously dispatched splines no matter the source
+    // (TaxiMovementGenerator populates m_path lazily in Resume(), so skip AbstractPathMovementGenerator's empty-path error.)
+    if (!unit.movespline->Finalized())
+    {
+        if (unit.IsClientControlled())
+            unit.StopMoving(true);
+        else
+            unit.InterruptMoving();
+    }
 
     // Client-controlled unit should have control removed
     if (const Player* controllingClientPlayer = unit.GetClientControlling())
