@@ -703,10 +703,11 @@ void WorldSession::LogoutPlayer()
         ///- Leave all channels before player delete...
         _player->CleanupChannels();
 
-#ifndef ENABLE_PLAYERBOTS
-        ///- If the player is in a group (or invited), remove him. If the group if then only 1 person, disband the group.
+        ///- If the player is invited to a group, remove him so Group::m_invitees never retains a dangling Player*.
+        ///  If the group then has too few members/invitees, disband/destroy it.
         _player->UninviteFromGroup();
 
+#ifndef ENABLE_PLAYERBOTS
         // remove player from the group if he is:
         // a) in group; b) not in raid group; c) logging out normally (not being kicked or disconnected)
         if (_player->GetGroup() && !_player->GetGroup()->IsRaidGroup() && m_socket && !m_socket->IsClosed())

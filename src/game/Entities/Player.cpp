@@ -690,6 +690,9 @@ Player::~Player()
 
 void Player::CleanupsBeforeDelete()
 {
+    if (GetGroupInvite())
+        UninviteFromGroup();
+
     if (m_uint32Values)                                     // only for fully created Object
     {
         TradeCancel(false);

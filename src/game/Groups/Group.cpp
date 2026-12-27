@@ -71,6 +71,8 @@ Group::Group() : m_Id(0), m_groupFlags(GROUP_FLAG_NORMAL),
 
 Group::~Group()
 {
+    RemoveAllInvites();
+
     if (m_bgGroup)
     {
         DEBUG_LOG("Group::~Group: battleground group being deleted.");
