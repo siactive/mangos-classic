@@ -234,6 +234,7 @@ uint32 instance_shadowfang_keep::GetData(uint32 type) const
         case TYPE_FENRUS:     return m_auiEncounter[2];
         case TYPE_NANDOS:     return m_auiEncounter[3];
         case TYPE_INTRO:      return m_auiEncounter[4];
+        case TYPE_VOIDWALKER: return m_auiEncounter[5];
 
         default:
             return 0;
@@ -254,11 +255,16 @@ void instance_shadowfang_keep::Load(const char* chrIn)
     loadStream >> m_auiEncounter[0] >> m_auiEncounter[1] >> m_auiEncounter[2] >> m_auiEncounter[3]
                >> m_auiEncounter[4] >> m_auiEncounter[5];
 
-    for (uint32& i : m_auiEncounter)
+    for (uint32 i = 0; i < 5; ++i)
     {
-        if (i == IN_PROGRESS)
-            i = NOT_STARTED;
+        if (m_auiEncounter[i] == IN_PROGRESS)
+            m_auiEncounter[i] = NOT_STARTED;
     }
+
+    // Match OnObjectCreate: after a restart with Fenrus already dead, Voidwalkers do not respawn
+    // and GO_SORCERER_DOOR opens immediately, so treat TYPE_VOIDWALKER as cleared.
+    if (m_auiEncounter[2] == DONE && m_auiEncounter[5] < 4)
+        m_auiEncounter[5] = 4;
 
     OUT_LOAD_INST_DATA_COMPLETE;
 }

@@ -114,18 +114,30 @@ struct boss_mr_smiteAI : public ScriptedAI
         if (!pInstance)
             return;
 
-        GameObject* pChest = pInstance->GetSingleGameObjectFromStorage(GO_SMITE_CHEST);
+        constexpr float kSmiteChestX = 2.7f;
+        constexpr float kSmiteChestY = -781.6f;
+        constexpr float kSmiteChestZ = 9.8f;
 
+        GameObject* pChest = pInstance->GetSingleGameObjectFromStorage(GO_SMITE_CHEST, true);
         if (!pChest)
-            return;
+        {
+            if (Map* map = m_creature->GetMap())
+                map->LoadGrid(kSmiteChestX, kSmiteChestY);
+            pChest = pInstance->GetSingleGameObjectFromStorage(GO_SMITE_CHEST, true);
+        }
 
         m_uiPhase = PHASE_EQUIP_NULL;
 
-        float fX, fY, fZ;
-        pChest->GetContactPoint(m_creature, fX, fY, fZ, CONTACT_DISTANCE);
+        float fX = 1.1f;
+        float fY = -780.7f;
+        float fZ = kSmiteChestZ;
+        if (pChest)
+        {
+            pChest->GetContactPoint(m_creature, fX, fY, fZ, CONTACT_DISTANCE);
+            m_creature->SetFacingToObject(pChest);
+        }
 
         m_creature->GetMotionMaster()->Clear();
-        m_creature->SetFacingToObject(pChest);
         m_creature->GetMotionMaster()->MovePoint(0, fX, fY, fZ, FORCED_MOVEMENT_RUN);
     }
 
