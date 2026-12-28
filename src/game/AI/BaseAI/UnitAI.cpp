@@ -229,11 +229,16 @@ CanCastResult UnitAI::DoCastSpellIfCan(Unit* target, uint32 spellId, uint32 cast
             if (flags == TRIGGERED_NONE)
                 flags |= TRIGGERED_NORMAL_COMBAT_CAST;
 
+            Unit* const ownerUnit = m_unit;
             SpellCastResult result;
             if (castFlags & CAST_ONLY_XYZ)
                 result = caster->CastSpell(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), spellInfo, flags);
             else
                 result = caster->CastSpell(target, spellInfo, flags);
+
+            // Synchronous charm/possess removal during CastSpell can delete this UnitAI via CharmInfo::~CharmInfo().
+            if (ownerUnit->AI() != this)
+                return result == SPELL_CAST_OK ? CAST_OK : CAST_FAIL_OTHER;
             if (result != SPELL_CAST_OK)
             {
                 CanCastResult canCastResult = CAST_FAIL_OTHER;
@@ -1116,25 +1121,30 @@ void UnitAI::OnSpellInterrupt(SpellEntry const* spellInfo)
 
 void UnitAI::UpdateAI(const uint32 diff)
 {
-    UpdateTimers(diff, m_unit->IsInCombat());
+    Unit* const unit = m_unit;
+    UpdateTimers(diff, unit->IsInCombat());
+    if (unit->AI() != this)
+        return;
 
-    bool combat = m_unit->SelectHostileTarget();
+    bool combat = unit->SelectHostileTarget();
 
     UpdateEventTimers(diff);
+    if (unit->AI() != this)
+        return;
 
     if (!combat)
         return;
 
-    Unit* victim = m_unit->GetVictim();
+    Unit* victim = unit->GetVictim();
     if (m_rangedMode && victim && CanExecuteCombatAction())
     {
         if (m_rangedModeSetting == TYPE_PROXIMITY || m_rangedModeSetting == TYPE_DISTANCER)
         {
             if (!m_currentRangedMode && victim->IsImmobilizedState() && IsCombatMovement() && IsEligibleForDistancing() && !IsMainSpellPrevented(m_mainSpellInfo))
                 DistanceYourself();
-            else if (m_currentRangedMode && m_unit->CanReachWithMeleeAttack(victim))
+            else if (m_currentRangedMode && unit->CanReachWithMeleeAttack(victim))
                 SetCurrentRangedMode(false);
-            else if (!m_currentRangedMode && !m_unit->CanReachWithMeleeAttack(victim, 3.f) && IsEligibleForDistancing() && !IsMainSpellPrevented(m_mainSpellInfo))
+            else if (!m_currentRangedMode && !unit->CanReachWithMeleeAttack(victim, 3.f) && IsEligibleForDistancing() && !IsMainSpellPrevented(m_mainSpellInfo))
                 SetCurrentRangedMode(true);
             else if (m_rangedModeSetting == TYPE_DISTANCER && !m_distancingCooldown)
             {
@@ -1145,16 +1155,20 @@ void UnitAI::UpdateAI(const uint32 diff)
         // casters only display melee animation when in ranged mode when someone is actually close enough
         if (m_currentRangedMode && m_meleeEnabled)
         {
-            if (m_unit->hasUnitState(UNIT_STAT_MELEE_ATTACKING) && !m_unit->CanReachWithMeleeAttack(victim))
-                m_unit->MeleeAttackStop(m_unit->GetVictim());
-            else if (!m_unit->hasUnitState(UNIT_STAT_MELEE_ATTACKING) && m_unit->CanReachWithMeleeAttack(victim))
-                m_unit->MeleeAttackStart(m_unit->GetVictim());
+            if (unit->hasUnitState(UNIT_STAT_MELEE_ATTACKING) && !unit->CanReachWithMeleeAttack(victim))
+                unit->MeleeAttackStop(unit->GetVictim());
+            else if (!unit->hasUnitState(UNIT_STAT_MELEE_ATTACKING) && unit->CanReachWithMeleeAttack(victim))
+                unit->MeleeAttackStart(unit->GetVictim());
         }
     }
 
     ExecuteActions(); // before lists so phase transitions have higher priority
+    if (unit->AI() != this)
+        return;
 
     UpdateSpellLists();
+    if (unit->AI() != this)
+        return;
 
     DoMeleeAttackIfReady();
 }

@@ -27,7 +27,7 @@ enum GenericPlayerAIActions
     GENERIC_THREAT_CHANGE = 1001,
 };
 
-PlayerAI::PlayerAI(Player* player) : UnitAI(player), m_player(player), m_spellsDisabled(false)
+PlayerAI::PlayerAI(Player* player) : UnitAI(player), m_player(player), m_spellsDisabled(false), m_executeTargetChange(false)
 {
     AddCustomAction(GENERIC_ACTION_RESET, true, [&]() { m_spellsDisabled = false; });
     AddCustomAction(GENERIC_THREAT_CHANGE, true, [&]() { m_executeTargetChange = true; });
@@ -63,10 +63,15 @@ void PlayerAI::AddPlayerSpellAction(uint32 spellId, std::function<Unit*()> selec
 
 void PlayerAI::ExecuteSpells()
 {
+    Player* const player = m_player;
     if (m_executeTargetChange && CanExecuteCombatAction())
     {
-        if (Unit* target = m_player->SelectAttackingTarget(ATTACKING_TARGET_RANDOM, 0, nullptr, SELECT_FLAG_PLAYER))
+        if (Unit* target = player->SelectAttackingTarget(ATTACKING_TARGET_RANDOM, 0, nullptr, SELECT_FLAG_PLAYER))
+        {
             AttackStart(target);
+            if (player->AI() != this)
+                return;
+        }
 
         ResetTimer(GENERIC_THREAT_CHANGE, urand(10000, 20000));
         m_executeTargetChange = false;
@@ -80,12 +85,17 @@ void PlayerAI::ExecuteSpells()
     bool success = false;
     for (auto& data : m_playerSpellActions)
     {
+        if (!data.targetFinder)
+            continue;
         Unit* target = data.targetFinder();
         if (data.failureOnNoTarget && target == nullptr)
             continue;
         if (DoCastSpellIfCan(target, data.spellId) == CAST_OK)
-            success = true;  
-    }          
+            success = true;
+        // Casting a spell can synchronously end charm (e.g., killing the charmer or self) and delete this PlayerAI via DeleteCharmInfo().
+        if (player->AI() != this)
+            return;
+    }
 
     if (success)
     {
