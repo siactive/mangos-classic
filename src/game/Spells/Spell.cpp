@@ -7326,6 +7326,18 @@ bool SpellEvent::IsDeletable() const
 
 SpellCastResult Spell::CanOpenLock(SpellEffectIndex effIndex, uint32 lockId, SkillType& skillId, int32& reqSkillValue, int32& skillValue)
 {
+    // Spell::SendLoot only supports NONE, DISARM_TRAP, or OPEN_ATTACKING on GAMEOBJECT_TYPE_TRAP;
+    // reject incompatible open-lock spells (e.g. spell 6477 LOCKTYPE_OPEN_TINKERING=12) before cast completes.
+    if (GameObject* go = m_targets.getGOTarget())
+    {
+        if (go->GetGoType() == GAMEOBJECT_TYPE_TRAP)
+        {
+            uint32 const spellLockType = uint32(m_spellInfo->EffectMiscValue[effIndex]);
+            if (spellLockType != LOCKTYPE_NONE && spellLockType != LOCKTYPE_DISARM_TRAP && spellLockType != LOCKTYPE_OPEN_ATTACKING)
+                return SPELL_FAILED_BAD_TARGETS;
+        }
+    }
+
     if (!lockId)                                            // possible case for GO and maybe for items.
         return SPELL_CAST_OK;
 

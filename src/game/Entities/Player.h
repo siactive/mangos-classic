@@ -1833,6 +1833,7 @@ class Player : public Unit
         // Acessors of last week standing
         int32 GetHonorLastWeekStandingPos() const { return m_standing_pos; }
         void SetHonorLastWeekStandingPos(int32 standingPos) { m_standing_pos = standingPos; }
+        void OnHonorMaintenanceFlush(uint32 pruneBeforeDate, float const* updatedStoredHonor);
 
         /*********************************************************/
         /***                  PVP SYSTEM                       ***/

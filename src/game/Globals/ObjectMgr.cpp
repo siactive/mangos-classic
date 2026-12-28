@@ -58,6 +58,9 @@
 #include "Globals/UnitCondition.h"
 #include "Globals/CombatCondition.h"
 #include "World/WorldStateExpression.h"
+#ifdef ENABLE_PLAYERBOTS
+#include "playerbot/PlayerbotAIConfig.h"
+#endif
 
 #include <limits>
 #include <cstdarg>
@@ -3742,177 +3745,278 @@ void ObjectMgr::LoadPlayerInfo()
         }
     }
 }
-void ObjectMgr::LoadStandingList(uint32 dateBegin)
+void ObjectMgr::RebuildHonorStandingIndexLocked(uint32 side)
 {
-    HonorStanding Standing;
+    HonorStandingList const& list = (side == HORDE) ? HordeHonorStandingList : AllyHonorStandingList;
+    std::vector<HonorStanding>& vec = (side == HORDE) ? m_hordeHonorStandingVec : m_allyHonorStandingVec;
+    std::unordered_map<uint32, uint32>& posMap = (side == HORDE) ? m_hordeStandingPosByGuid : m_allyStandingPosByGuid;
 
-    // needed for reload case
-    AllyHonorStandingList.clear();
-    HordeHonorStandingList.clear();
+    vec.clear();
+    posMap.clear();
+    vec.reserve(list.size());
+    posMap.reserve(list.size());
 
-    uint32 guid, kills, side;
+    uint32 pos = 1;
+    for (HonorStanding const& st : list)
+    {
+        vec.push_back(st);
+        posMap[st.guid] = pos++;
+    }
+}
 
-    Field* fields = nullptr;
-    // this query create an ordered standing list
-    auto queryResult = CharacterDatabase.PQuery("SELECT guid,SUM(honor) as honor_sum FROM character_honor_cp WHERE TYPE = %u AND date BETWEEN %u AND %u GROUP BY guid ORDER BY honor_sum DESC", HONORABLE, dateBegin, dateBegin + 7);
+void ObjectMgr::LoadStandingList(uint32 dateBegin, uint32 dateEnd)
+{
+    HonorStandingList newAllyList;
+    HonorStandingList newHordeList;
+
+    uint32 const minKills = sWorld.getConfig(CONFIG_UINT32_MIN_HONOR_KILLS);
+    uint32 const botWeeklyCpCap = sWorld.getConfig(CONFIG_UINT32_HONOR_BOT_WEEKLY_CP_CAP);
+
+#ifdef ENABLE_PLAYERBOTS
+    std::unordered_set<uint32> botAccountIds;
+    if (botWeeklyCpCap > 0)
+        botAccountIds.insert(sPlayerbotAIConfig.randomBotAccounts.begin(), sPlayerbotAIConfig.randomBotAccounts.end());
+#endif
+
+    // Single aggregate query over half-open 7-day window [dateBegin, dateEnd) — no N+1 SQL queries
+    auto queryResult = CharacterDatabase.PQuery(
+        "SELECT c.guid, c.race, c.account, SUM(cp.honor) AS honor_sum, "
+        "SUM(CASE WHEN cp.victim > 0 THEN 1 ELSE 0 END) AS kills "
+        "FROM character_honor_cp cp "
+        "INNER JOIN characters c ON c.guid = cp.guid "
+        "WHERE cp.type = %u AND cp.date >= %u AND cp.date < %u "
+        "GROUP BY c.guid, c.race, c.account "
+        "HAVING kills >= %u "
+        "ORDER BY honor_sum DESC",
+        HONORABLE, dateBegin, dateEnd, minKills);
+
     if (queryResult)
     {
-        BarGoLink bar(queryResult->GetRowCount());
-
         do
         {
-            fields = queryResult->Fetch();
-            guid  = fields[0].GetUInt32();
-            side = GetPlayerTeamByGUID(ObjectGuid(HIGHGUID_PLAYER, guid));
+            Field* fields = queryResult->Fetch();
+            uint32 const guid = fields[0].GetUInt32();
+            uint8 const race = fields[1].GetUInt8();
+            uint32 const account = fields[2].GetUInt32();
+            float honorPoints = fields[3].GetFloat();
+            uint32 const kills = fields[4].GetUInt32();
 
-            kills = 0;
-            // kills count with victim setted ( not zero value )
-            auto queryResult2 = CharacterDatabase.PQuery("SELECT COUNT(*) FROM character_honor_cp WHERE guid = %u AND victim>0 AND TYPE = %u AND date BETWEEN %u AND %u", guid, HONORABLE, dateBegin, dateBegin + 7);
-            if (queryResult2)
-                kills = queryResult2->Fetch()->GetUInt32();
+            if (honorPoints < 0.0f)
+                honorPoints = 0.0f;
 
-            // you need to reach CONFIG_UINT32_MIN_HONOR_KILLS to be added in standing list
-            if (kills < sWorld.getConfig(CONFIG_UINT32_MIN_HONOR_KILLS))
-                continue;
+#ifdef ENABLE_PLAYERBOTS
+            if (botWeeklyCpCap > 0 && botAccountIds.count(account) > 0 && honorPoints > static_cast<float>(botWeeklyCpCap))
+                honorPoints = static_cast<float>(botWeeklyCpCap);
+#else
+            (void)account;
+            (void)botWeeklyCpCap;
+#endif
 
-            Standing.guid = guid;
-            Standing.honorPoints = fields[1].GetUInt32();
-            Standing.honorKills = kills;
+            HonorStanding standing;
+            standing.guid = guid;
+            standing.honorPoints = honorPoints;
+            standing.honorKills = kills;
+            standing.rpEarning = 0.0f;
 
+            Team const side = Player::TeamForRace(race);
             if (side == ALLIANCE)
-                AllyHonorStandingList.push_back(Standing);
+                newAllyList.push_back(standing);
             else if (side == HORDE)
-                HordeHonorStandingList.push_back(Standing);
-
-            bar.step();
+                newHordeList.push_back(standing);
         }
         while (queryResult->NextRow());
 
-        // make sure all things are sorted
-        AllyHonorStandingList.sort();
-        HordeHonorStandingList.sort();
+        // Sort descending after applying any bot CP cap
+        newAllyList.sort();
+        newHordeList.sort();
+    }
+
+    {
+        std::unique_lock<std::shared_mutex> lock(m_honorStandingMutex);
+        AllyHonorStandingList.swap(newAllyList);
+        HordeHonorStandingList.swap(newHordeList);
+        RebuildHonorStandingIndexLocked(ALLIANCE);
+        RebuildHonorStandingIndexLocked(HORDE);
     }
 }
 
 void ObjectMgr::LoadStandingList()
 {
+    uint32 const LastWeekEnd = sWorld.GetDateLastMaintenanceDay();
+    uint32 const LastWeekBegin = World::ShiftPackedDate(LastWeekEnd, -7);
+    LoadStandingList(LastWeekBegin, LastWeekEnd);
 
-    uint32 LastWeekBegin = sWorld.GetDateLastMaintenanceDay() - 7;
-    LoadStandingList(LastWeekBegin);
+    // Populate in-memory rpEarning for inspection without mutating DB
+    DistributeRankPoints(ALLIANCE, false);
+    DistributeRankPoints(HORDE, false);
 
-    // distribution of RP earning without flushing table
-    DistributeRankPoints(ALLIANCE, LastWeekBegin);
-    DistributeRankPoints(HORDE, LastWeekBegin);
+    size_t hordeCount = 0;
+    size_t allyCount = 0;
+    {
+        std::shared_lock<std::shared_mutex> lock(m_honorStandingMutex);
+        hordeCount = HordeHonorStandingList.size();
+        allyCount = AllyHonorStandingList.size();
+    }
 
     sLog.outString();
-    sLog.outString(">> Loaded %u Horde and %u Ally honor standing definitions", static_cast<uint32>(HordeHonorStandingList.size()), static_cast<uint32>(AllyHonorStandingList.size()));
+    sLog.outString(">> Loaded %u Horde and %u Ally honor standing definitions", static_cast<uint32>(hordeCount), static_cast<uint32>(allyCount));
 }
 
-
-void ObjectMgr::FlushRankPoints(uint32 dateTop)
+void ObjectMgr::FlushRankPoints(uint32 weekBegin, uint32 weekEnd, std::unordered_map<uint32, float>& outUpdatedHonor)
 {
-    // FLUSH CP
-    auto queryResult = CharacterDatabase.PQuery("SELECT date FROM character_honor_cp WHERE TYPE = %u AND date <= %u GROUP BY date ORDER BY date DESC", HONORABLE, dateTop);
-    if (queryResult)
+    // 1. Load & distribute the just-completed week [weekBegin, weekEnd)
+    LoadStandingList(weekBegin, weekEnd);
+
+    std::unordered_set<uint32> activeGuids;
+    DistributeRankPoints(ALLIANCE, true, &outUpdatedHonor, &activeGuids);
+    DistributeRankPoints(HORDE, true, &outUpdatedHonor, &activeGuids);
+
+    // 2. Apply weekly decay to inactive ranked characters (< MinHonorKills this week)
+    float const decayRate = sWorld.getConfig(CONFIG_FLOAT_HONOR_DECAY_RATE);
+    if (decayRate > 0.0f)
     {
-        uint32 date;
-        bool flush;
-        uint32 WeekBegin = dateTop - 7;
-        // search latest non-processed date if the server has been offline for different weeks
-        do
+        auto inactiveRes = CharacterDatabase.Query("SELECT guid, stored_honor_rating FROM characters WHERE stored_honor_rating > 0");
+        if (inactiveRes)
         {
-            date = queryResult->Fetch()->GetUInt32();
-            while (WeekBegin && date < WeekBegin)
+            std::vector<std::pair<uint32, float>> decayed;
+            do
             {
-                WeekBegin -= 7;
+                Field* f = inactiveRes->Fetch();
+                uint32 const guid = f[0].GetUInt32();
+                if (activeGuids.count(guid))
+                    continue;
+
+                float const oldRp = f[1].GetFloat();
+                float const newRp = finiteAlways(MaNGOS::Honor::CalculateRpDecay(0.0f, oldRp));
+                if (newRp != oldRp)
+                    decayed.emplace_back(guid, newRp);
             }
-        }
-        while (queryResult->NextRow());
+            while (inactiveRes->NextRow());
 
-        // start to flush from latest non-processed date to up
-        while (WeekBegin <= dateTop)
-        {
-            LoadStandingList(WeekBegin);
-
-            flush = WeekBegin < dateTop - 7; // flush only with date < lastweek
-
-            DistributeRankPoints(ALLIANCE, WeekBegin, flush);
-            DistributeRankPoints(HORDE, WeekBegin, flush);
-
-            WeekBegin += 7;
+            if (!decayed.empty())
+            {
+                CharacterDatabase.BeginTransaction();
+                for (auto const& kv : decayed)
+                {
+                    CharacterDatabase.PExecute("UPDATE characters SET stored_honor_rating = %f WHERE guid = %u", kv.second, kv.first);
+                    outUpdatedHonor[kv.first] = kv.second;
+                }
+                CharacterDatabase.CommitTransaction();
+            }
         }
     }
 
-    // FLUSH KILLS
+    // 3. Fold lifetime kills and prune rows strictly older than weekBegin (preserving [weekBegin, weekEnd) for Last Week UI)
+    auto oldKillsRes = CharacterDatabase.PQuery(
+        "SELECT guid, type, COUNT(*) AS kills FROM character_honor_cp WHERE date < %u AND victim_type > 0 GROUP BY guid, type",
+        weekBegin);
+
     CharacterDatabase.BeginTransaction();
-    // process only HK ( victim_type > 0 )
-    queryResult = CharacterDatabase.PQuery("SELECT guid,TYPE,COUNT(*) AS kills FROM character_honor_cp WHERE date <= %u AND victim_type>0 GROUP BY guid,type", dateTop - 7);
-    if (queryResult)
+    if (oldKillsRes)
     {
-        uint32 guid, kills;
-        uint8 type;
-        Field* fields = nullptr;
         do
         {
-            fields = queryResult->Fetch();
-            guid   = fields[0].GetUInt32();
-            type   = fields[1].GetUInt8();
-            kills  = fields[2].GetUInt32();
+            Field* fields = oldKillsRes->Fetch();
+            uint32 const guid = fields[0].GetUInt32();
+            uint8 const type = fields[1].GetUInt8();
+            uint32 const kills = fields[2].GetUInt32();
 
             if (type == HONORABLE)
                 CharacterDatabase.PExecute("UPDATE characters SET stored_honorable_kills = stored_honorable_kills + %u WHERE guid = %u", kills, guid);
             else if (type == DISHONORABLE)
                 CharacterDatabase.PExecute("UPDATE characters SET stored_dishonorable_kills = stored_dishonorable_kills + %u WHERE guid = %u", kills, guid);
         }
-        while (queryResult->NextRow());
+        while (oldKillsRes->NextRow());
     }
 
-    // cleanin ALL cp before dateTop
-    CharacterDatabase.PExecute("DELETE FROM character_honor_cp WHERE date <= %u", dateTop - 7);
+    CharacterDatabase.PExecute("DELETE FROM character_honor_cp WHERE date < %u", weekBegin);
     CharacterDatabase.CommitTransaction();
 
     sLog.outString();
-    sLog.outString(">> Flushed all ranking points");
+    sLog.outString(">> Flushed honor ranking points for window [%u, %u) (%u active, %u total updated)",
+        weekBegin, weekEnd, static_cast<uint32>(activeGuids.size()), static_cast<uint32>(outUpdatedHonor.size()));
 }
 
-void ObjectMgr::DistributeRankPoints(uint32 team, uint32 dateBegin, bool flush /*false*/)
+void ObjectMgr::DistributeRankPoints(uint32 team, bool flush /*false*/, std::unordered_map<uint32, float>* outUpdatedHonor /*nullptr*/, std::unordered_set<uint32>* outActiveGuids /*nullptr*/)
 {
-    float RP;
-    uint32 HK;
-
-    HonorStandingList list = GetStandingListBySide(team);
-
-    if (list.empty())
-        return;
-
-    HonorScores scores = MaNGOS::Honor::GenerateScores(list, team);
-
-    Field* fields = nullptr;
-    for (HonorStandingList::iterator itr = list.begin(); itr != list.end() ; ++itr)
+    HonorStandingList localCopy;
     {
-        RP = 0;
-        auto queryResult = CharacterDatabase.PQuery("SELECT stored_honor_rating,stored_honorable_kills FROM characters WHERE guid = %u ", itr->guid);
-        if (!queryResult)
-            continue; // not cleaned table?
+        std::shared_lock<std::shared_mutex> lock(m_honorStandingMutex);
+        HonorStandingList const& src = (team == HORDE) ? HordeHonorStandingList : AllyHonorStandingList;
+        if (src.empty())
+            return;
+        localCopy = src;
+    }
 
-        fields = queryResult->Fetch();
-        RP = fields[0].GetFloat();
-        HK = fields[1].GetUInt32();
+    HonorScores const scores = MaNGOS::Honor::GenerateScores(localCopy, team);
 
-        itr->rpEarning = MaNGOS::Honor::CalculateRpEarning(itr->GetInfo()->honorPoints, scores);
-        RP             = MaNGOS::Honor::CalculateRpDecay(itr->rpEarning, RP);
+    // Fetch existing stored_honor_rating in one bulk query when flushing
+    std::unordered_map<uint32, float> currentRpByGuid;
+    if (flush)
+    {
+        std::ostringstream guidCsv;
+        bool first = true;
+        for (HonorStanding const& st : localCopy)
+        {
+            if (!first)
+                guidCsv << ',';
+            first = false;
+            guidCsv << st.guid;
+        }
+        auto rpRes = CharacterDatabase.PQuery("SELECT guid, stored_honor_rating FROM characters WHERE guid IN (%s)", guidCsv.str().c_str());
+        if (rpRes)
+        {
+            do
+            {
+                Field* f = rpRes->Fetch();
+                currentRpByGuid[f[0].GetUInt32()] = f[1].GetFloat();
+            }
+            while (rpRes->NextRow());
+        }
+    }
+
+    std::vector<std::pair<uint32, float>> toUpdate;
+    if (flush)
+        toUpdate.reserve(localCopy.size());
+
+    for (HonorStanding& st : localCopy)
+    {
+        st.rpEarning = MaNGOS::Honor::CalculateRpEarning(st.honorPoints, scores);
 
         if (flush)
         {
-            CharacterDatabase.BeginTransaction();
-            CharacterDatabase.PExecute("DELETE FROM character_honor_cp WHERE guid = %u AND TYPE = %u AND date BETWEEN %u AND %u", itr->guid, HONORABLE, dateBegin, dateBegin + 7);
-            CharacterDatabase.PExecute("UPDATE characters SET stored_honor_rating = %f , stored_honorable_kills = %u WHERE guid = %u", finiteAlways(RP + itr->rpEarning), HK + itr->honorKills, itr->guid);
-            CharacterDatabase.CommitTransaction();
+            auto it = currentRpByGuid.find(st.guid);
+            if (it == currentRpByGuid.end())
+                continue;
+
+            // CalculateRpDecay already returns RP + (rpEarning - Decay); do NOT add rpEarning twice
+            float const newRp = finiteAlways(MaNGOS::Honor::CalculateRpDecay(st.rpEarning, it->second));
+            toUpdate.emplace_back(st.guid, newRp);
+            if (outUpdatedHonor)
+                (*outUpdatedHonor)[st.guid] = newRp;
+            if (outActiveGuids)
+                outActiveGuids->insert(st.guid);
         }
+    }
+
+    if (flush && !toUpdate.empty())
+    {
+        CharacterDatabase.BeginTransaction();
+        for (auto const& kv : toUpdate)
+            CharacterDatabase.PExecute("UPDATE characters SET stored_honor_rating = %f WHERE guid = %u", kv.second, kv.first);
+        CharacterDatabase.CommitTransaction();
+    }
+
+    // Write computed rpEarning back into the live list & O(1) vector under exclusive lock
+    {
+        std::unique_lock<std::shared_mutex> lock(m_honorStandingMutex);
+        HonorStandingList& dst = GetStandingListBySide(team);
+        dst.swap(localCopy);
+        RebuildHonorStandingIndexLocked(team);
     }
 }
 
-HonorStandingList ObjectMgr::GetStandingListBySide(uint32 side)
+HonorStandingList& ObjectMgr::GetStandingListBySide(uint32 side)
 {
     switch (side)
     {
@@ -3924,44 +4028,33 @@ HonorStandingList ObjectMgr::GetStandingListBySide(uint32 side)
 
 std::optional<HonorStanding> ObjectMgr::GetHonorStandingByGUID(uint32 guid, uint32 side)
 {
-    HonorStandingList standingList = sObjectMgr.GetStandingListBySide(side);
+    std::shared_lock<std::shared_mutex> lock(sObjectMgr.m_honorStandingMutex);
+    auto const& posMap = (side == HORDE) ? sObjectMgr.m_hordeStandingPosByGuid : sObjectMgr.m_allyStandingPosByGuid;
+    auto const& vec = (side == HORDE) ? sObjectMgr.m_hordeHonorStandingVec : sObjectMgr.m_allyHonorStandingVec;
 
-    for (HonorStandingList::iterator itr = standingList.begin(); itr != standingList.end() ; ++itr)
-        if (itr->guid == guid)
-            return *itr;
+    auto it = posMap.find(guid);
+    if (it != posMap.end() && it->second >= 1 && it->second <= vec.size())
+        return vec[it->second - 1];
 
     return {};
 }
 
-
 std::optional<HonorStanding> ObjectMgr::GetHonorStandingByPosition(uint32 position, uint32 side)
 {
-    HonorStandingList standingList = sObjectMgr.GetStandingListBySide(side);
-    uint32 pos = 1;
-
-    for (HonorStandingList::iterator itr = standingList.begin(); itr != standingList.end() ; ++itr)
-    {
-        if (pos == position)
-            return *itr;
-        pos++;
-    }
+    std::shared_lock<std::shared_mutex> lock(sObjectMgr.m_honorStandingMutex);
+    auto const& vec = (side == HORDE) ? sObjectMgr.m_hordeHonorStandingVec : sObjectMgr.m_allyHonorStandingVec;
+    if (position >= 1 && position <= vec.size())
+        return vec[position - 1];
 
     return {};
 }
 
 uint32 ObjectMgr::GetHonorStandingPositionByGUID(uint32 guid, uint32 side)
 {
-    HonorStandingList standingList = sObjectMgr.GetStandingListBySide(side);
-    uint32 pos = 1;
-
-    for (HonorStandingList::iterator itr = standingList.begin(); itr != standingList.end() ; ++itr)
-    {
-        if (itr->guid == guid)
-            return pos;
-        pos++;
-    }
-
-    return 0;
+    std::shared_lock<std::shared_mutex> lock(m_honorStandingMutex);
+    auto const& posMap = (side == HORDE) ? m_hordeStandingPosByGuid : m_allyStandingPosByGuid;
+    auto it = posMap.find(guid);
+    return (it != posMap.end()) ? it->second : 0;
 }
 
 void ObjectMgr::GetPlayerClassLevelInfo(uint32 class_, uint32 level, PlayerClassLevelInfo* info) const

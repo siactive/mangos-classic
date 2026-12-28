@@ -544,10 +544,17 @@ void Item::LoadLootFromDB(Field* fields)
 
 void Item::DeleteFromDB()
 {
-    static SqlStatementID delItem ;
+    static SqlStatementID delItem;
+    static SqlStatementID delLoot;
 
     SqlStatement stmt = CharacterDatabase.CreateStatement(delItem, "DELETE FROM item_instance WHERE guid = ?");
     stmt.PExecute(GetGUIDLow());
+
+    if (HasSavedLoot())
+    {
+        stmt = CharacterDatabase.CreateStatement(delLoot, "DELETE FROM item_loot WHERE guid = ?");
+        stmt.PExecute(GetGUIDLow());
+    }
 }
 
 void Item::DeleteFromInventoryDB() const

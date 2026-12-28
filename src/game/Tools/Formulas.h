@@ -102,9 +102,9 @@ namespace MaNGOS
             return prk;
         }
 
-        inline HonorScores GenerateScores(HonorStandingList standingList, uint32 team)
+        inline HonorScores GenerateScores(HonorStandingList const& standingList, uint32 /*team*/)
         {
-            HonorScores sc;
+            HonorScores sc{};
 
             // initialize the breakpoint values
             sc.BRK[13] = 0.002f;
@@ -140,31 +140,33 @@ namespace MaNGOS
             // and finally
             sc.FY[14] = 13000;   // ... gets 13000 RP
 
-            // the X values for each breakpoint are found from the CP scores
-            // of the players around that point in the WS scores
-            HonorStanding tempSt;
-            float honor;
+            // Flat O(1) view over standingList (already sorted descending by honorPoints)
+            std::vector<HonorStanding const*> byPos;
+            byPos.reserve(standingList.size());
+            for (HonorStanding const& st : standingList)
+                byPos.push_back(&st);
 
             // initialize CP array
             sc.FX[ 0] = 0;
 
             for (uint8 i = 1; i <= 13; i++)
             {
-                honor = 0.0f;
-                std::optional<HonorStanding> tempSt = sObjectMgr.GetHonorStandingByPosition(sc.BRK[i], team);
-                if (tempSt)
+                float honor = 0.0f;
+                size_t const pos = static_cast<size_t>(sc.BRK[i]);
+                if (pos >= 1 && pos <= byPos.size())
                 {
-                    honor += tempSt->honorPoints;
-                    tempSt = sObjectMgr.GetHonorStandingByPosition(sc.BRK[i] + 1, team);
-                    if (tempSt)
-                        honor += tempSt->honorPoints;
+                    honor += byPos[pos - 1]->honorPoints;
+                    if (pos < byPos.size())
+                        honor += byPos[pos]->honorPoints;
+                    else
+                        honor += byPos[pos - 1]->honorPoints;
                 }
 
-                sc.FX[i] = honor ? honor / 2 : 0;
+                sc.FX[i] = honor > 0.0f ? honor / 2.0f : 0.0f;
             }
 
             // set the high point if FX full filled before
-            sc.FX[14] = sc.FX[13] ? standingList.begin()->honorPoints : 0;   // top scorer
+            sc.FX[14] = (!byPos.empty() && sc.FX[13] > 0.0f) ? byPos[0]->honorPoints : 0.0f;   // top scorer
 
             return sc;
         }
@@ -176,24 +178,36 @@ namespace MaNGOS
             while (i < 14 && sc.BRK[i] > 0 && sc.FX[i] <= CP)
                 i++;
 
+            if (i == 0)
+                return sc.FY[0];
+
+            // Guard against divide-by-zero when adjacent bracket cutoffs tie in CP (e.g. capped bots)
+            float const denom = sc.FX[i] - sc.FX[i - 1];
+            if (denom <= 0.0f)
+                return sc.FY[i];
+
             // we now have i such that FX[i] > CP >= FX[i-1]
             // so interpolate
-            return (sc.FY[i] - sc.FY[i - 1]) * (CP - sc.FX[i - 1]) / (sc.FX[i] - sc.FX[i - 1]) + sc.FY[i - 1];
+            return (sc.FY[i] - sc.FY[i - 1]) * (CP - sc.FX[i - 1]) / denom + sc.FY[i - 1];
         }
 
         inline float CalculateRpDecay(float rpEarning, float RP)
         {
-            float Decay = floor((0.2f * RP) + 0.5f);
+            float decayRate = sWorld.getConfig(CONFIG_FLOAT_HONOR_DECAY_RATE);
+            if (decayRate < 0.0f)
+                decayRate = 0.0f;
+            float Decay = floor((decayRate * RP) + 0.5f);
             float Delta = rpEarning - Decay;
             if (Delta < 0)
             {
-                Delta = Delta / 2;
+                Delta = Delta / 2.0f;
             }
-            if (Delta < -2500)
+            if (Delta < -2500.0f)
             {
-                Delta = -2500;
+                Delta = -2500.0f;
             }
-            return RP + Delta;
+            float nextRP = RP + Delta;
+            return nextRP > 0.0f ? nextRP : 0.0f;
         }
 
         inline float DishonorableKillPoints(int level)

@@ -42,6 +42,7 @@
 #include <shared_mutex>
 #include <tuple>
 #include <optional>
+#include <unordered_set>
 
 class Group;
 class Item;
@@ -800,12 +801,12 @@ class ObjectMgr
 
         static std::optional<HonorStanding> GetHonorStandingByGUID(uint32 guid, uint32 side);
         static std::optional<HonorStanding> GetHonorStandingByPosition(uint32 position, uint32 side);
-        HonorStandingList GetStandingListBySide(uint32 side);
+        HonorStandingList& GetStandingListBySide(uint32 side);
         uint32 GetHonorStandingPositionByGUID(uint32 guid, uint32 side);
-        void UpdateHonorStandingByGuid(uint32 guid, HonorStanding standing, uint32 side) ;
-        void FlushRankPoints(uint32 dateTop);
-        void DistributeRankPoints(uint32 team, uint32 dateBegin, bool flush = false);
-        void LoadStandingList(uint32 dateBegin);
+        void UpdateHonorStandingByGuid(uint32 guid, HonorStanding standing, uint32 side);
+        void FlushRankPoints(uint32 weekBegin, uint32 weekEnd, std::unordered_map<uint32, float>& outUpdatedHonor);
+        void DistributeRankPoints(uint32 team, bool flush = false, std::unordered_map<uint32, float>* outUpdatedHonor = nullptr, std::unordered_set<uint32>* outActiveGuids = nullptr);
+        void LoadStandingList(uint32 dateBegin, uint32 dateEnd);
         void LoadStandingList();
 
         void ReturnOrDeleteOldMails(bool serverUp);
@@ -1348,8 +1349,14 @@ class ObjectMgr
         FishingBaseSkillMap mFishingBaseForArea;
 
         // Standing System
+        void RebuildHonorStandingIndexLocked(uint32 side);
+        mutable std::shared_mutex m_honorStandingMutex;
         HonorStandingList HordeHonorStandingList;
         HonorStandingList AllyHonorStandingList;
+        std::vector<HonorStanding> m_hordeHonorStandingVec;
+        std::vector<HonorStanding> m_allyHonorStandingVec;
+        std::unordered_map<uint32, uint32> m_hordeStandingPosByGuid;
+        std::unordered_map<uint32, uint32> m_allyStandingPosByGuid;
 
         typedef std::map<uint32, std::vector<std::string> > HalfNameMap;
         HalfNameMap PetHalfName0;

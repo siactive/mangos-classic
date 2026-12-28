@@ -217,6 +217,7 @@ enum eConfigUInt32Values
     CONFIG_UINT32_DYNAMIC_RESPAWN_RESOURCE_RARE_THRESHOLD,
     CONFIG_UINT32_DYNAMIC_RESPAWN_RESOURCE_RARE_MIN_TIME,
     CONFIG_UINT32_BOT_REMOTE_COMBAT_UPDATE_INTERVAL,
+    CONFIG_UINT32_HONOR_BOT_WEEKLY_CP_CAP,
     CONFIG_UINT32_VALUE_COUNT
 };
 
@@ -317,6 +318,8 @@ enum eConfigFloatValues
     CONFIG_FLOAT_DYNAMIC_RESPAWN_RESOURCE_MAX_SPEEDUP,
     CONFIG_FLOAT_DYNAMIC_RESPAWN_RESOURCE_RARE_MAX_SPEEDUP,
     CONFIG_FLOAT_BG_AV_NPC_STRENGTH_MULT,
+    CONFIG_FLOAT_HONOR_BOT_CP_MULTIPLIER,
+    CONFIG_FLOAT_HONOR_DECAY_RATE,
     CONFIG_FLOAT_VALUE_COUNT
 };
 
@@ -490,17 +493,42 @@ class World
         /// Uptime (in secs)
         uint32 GetUptime() const { return uint32(m_gameTime - m_startTime); }
 
-        tm* GetLocalTimeByTime(time_t now) const { return localtime(&now); }
-        uint32 GetDateByLocalTime(tm* now) const { return ((uint32)(now->tm_year << 16) | (uint32)(now->tm_yday)); }
-        uint32 GetDateToday() const {   return GetDateByLocalTime(GetLocalTimeByTime(m_gameTime)); }
-        uint32 GetDateThisWeekBegin() const {   return GetDateToday() - GetLocalTimeByTime(m_gameTime)->tm_wday; }
+        static tm GetLocalTimeStruct(time_t now)
+        {
+            tm result{};
+#ifdef _WIN32
+            localtime_s(&result, &now);
+#else
+            localtime_r(&now, &result);
+#endif
+            return result;
+        }
+        static uint32 GetDateByLocalTime(tm const& now) { return (uint32(now.tm_year) << 16) | uint32(now.tm_yday); }
+        static uint32 ShiftPackedDate(uint32 packedDate, int32 deltaDays)
+        {
+            tm t{};
+            t.tm_year = int(packedDate >> 16);
+            t.tm_mon = 0;
+            t.tm_mday = 1 + int(packedDate & 0xFFFF) + deltaDays;
+            t.tm_hour = 12; // noon avoids DST midnight boundary drift
+            t.tm_isdst = -1;
+            if (mktime(&t) == time_t(-1))
+                return packedDate;
+            return GetDateByLocalTime(t);
+        }
+        uint32 GetDateToday() const { return GetDateByLocalTime(GetLocalTimeStruct(m_gameTime)); }
+        uint32 GetDateYesterday() const { return ShiftPackedDate(GetDateToday(), -1); }
+        uint32 GetDateThisWeekBegin() const
+        {
+            tm date = GetLocalTimeStruct(m_gameTime);
+            return ShiftPackedDate(GetDateByLocalTime(date), -int32(date.tm_wday));
+        }
         uint32 GetDateLastMaintenanceDay() const
         {
-            uint32 today = GetDateToday();
-            uint32 mDay  = getConfig(CONFIG_UINT32_MAINTENANCE_DAY);
-            tm* date     = GetLocalTimeByTime(m_gameTime);
-            // formula to find last mDay of gregorian calendary
-            return today - ((date->tm_wday - mDay  + 7) % 7);
+            uint32 const mDay = getConfig(CONFIG_UINT32_MAINTENANCE_DAY);
+            tm date = GetLocalTimeStruct(m_gameTime);
+            int32 const daysSince = int32((date.tm_wday - int32(mDay) + 7) % 7);
+            return ShiftPackedDate(GetDateByLocalTime(date), -daysSince);
         }
 
         /// Get the maximum skill level a player can reach

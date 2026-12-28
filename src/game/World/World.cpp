@@ -455,6 +455,9 @@ void World::LoadConfigSettings(bool reload)
     setConfig(CONFIG_FLOAT_RATE_AUCTION_CUT,     "Rate.Auction.Cut", 1.0f);
     setConfig(CONFIG_UINT32_AUCTION_DEPOSIT_MIN, "Auction.Deposit.Min", 0);
     setConfig(CONFIG_FLOAT_RATE_HONOR, "Rate.Honor", 1.0f);
+    setConfigPos(CONFIG_FLOAT_HONOR_BOT_CP_MULTIPLIER, "Honor.BotCpMultiplier", 1.0f);
+    setConfig(CONFIG_UINT32_HONOR_BOT_WEEKLY_CP_CAP, "Honor.BotWeeklyCpCap", 0);
+    setConfigMinMax(CONFIG_FLOAT_HONOR_DECAY_RATE, "Honor.DecayRate", 0.20f, 0.0f, 1.0f);
     setConfigPos(CONFIG_FLOAT_RATE_MINING_AMOUNT, "Rate.Mining.Amount", 1.0f);
     setConfigPos(CONFIG_FLOAT_RATE_MINING_NEXT,   "Rate.Mining.Next", 1.0f);
     setConfigPos(CONFIG_FLOAT_RATE_INSTANCE_RESET_TIME, "Rate.InstanceResetTime", 1.0f);
@@ -1443,12 +1446,6 @@ void World::SetInitialWorldSettings()
     InitWeeklyQuestResetTime();
     sLog.outString();
 
-    sLog.outString("Starting server Maintenance system...");
-    InitServerMaintenanceCheck();
-
-    sLog.outString("Loading Honor Standing list...");
-    sObjectMgr.LoadStandingList();
-
     sLog.outString("Loading Spam records...");
     LoadSpamRecords();
     sLog.outString();
@@ -1485,6 +1482,13 @@ void World::SetInitialWorldSettings()
     auctionbot.Init();
 #endif
 #endif
+
+    // Initialize Honor maintenance & standing list after PlayerbotAIConfig so random-bot account caps apply at boot
+    sLog.outString("Starting server Maintenance system...");
+    InitServerMaintenanceCheck();
+
+    sLog.outString("Loading Honor Standing list...");
+    sObjectMgr.LoadStandingList();
 
     sLog.outString("---------------------------------------");
     sLog.outString("      CMANGOS: World initialized       ");
@@ -1725,7 +1729,6 @@ void World::Update(uint32 diff)
         if (GetDateToday() >= m_NextMaintenanceDate)
         {
             ServerMaintenanceStart();
-            sObjectMgr.LoadStandingList();
         }
         m_MaintenanceTimeChecker = 600000; // check 10 minutes
     }
@@ -2219,21 +2222,56 @@ void World::UpdateSessions(uint32 diff)
 
 void World::ServerMaintenanceStart()
 {
-    uint32 LastWeekEnd    = GetDateLastMaintenanceDay();
-    m_NextMaintenanceDate   = LastWeekEnd + 7; // next maintenance begin
+    uint32 const today = GetDateToday();
 
-    if (m_NextMaintenanceDate <= GetDateToday())            // avoid loop in manually case, maybe useless
-        m_NextMaintenanceDate += 7;
-
-    // flushing rank points list ( standing must be reloaded after server maintenance )
-    sObjectMgr.FlushRankPoints(LastWeekEnd);
-
-    // save and update all online players
+    // Flush online players' pending HK_NEW rows & DK-adjusted RP into DB before reading standings
     for (SessionMap::iterator itr = m_sessions.begin(); itr != m_sessions.end(); ++itr)
-        if (itr->second->GetPlayer() && itr->second->GetPlayer()->IsInWorld())
-            itr->second->GetPlayer()->SaveToDB();
+    {
+        if (Player* plr = itr->second ? itr->second->GetPlayer() : nullptr)
+            if (plr->IsInWorld())
+                plr->SaveToDB();
+    }
 
+    // Normalize any legacy packed date (e.g. from pre-fix +7 overflow across New Year)
+    uint32 nextMaint = m_NextMaintenanceDate ? ShiftPackedDate(uint32(m_NextMaintenanceDate), 0) : GetDateLastMaintenanceDay();
+    uint32 lastPruneBeforeDate = 0;
+    std::unordered_map<uint32, float> updatedHonorByGuid;
+
+    // Step week-by-week through all due maintenance dates (normal weekly maintenance runs once)
+    uint32 safetyWeeks = 0;
+    while (nextMaint <= today && safetyWeeks < 52)
+    {
+        uint32 const weekEnd = nextMaint;
+        uint32 const weekBegin = ShiftPackedDate(weekEnd, -7);
+
+        sObjectMgr.FlushRankPoints(weekBegin, weekEnd, updatedHonorByGuid);
+        lastPruneBeforeDate = weekBegin;
+        nextMaint = ShiftPackedDate(weekEnd, 7);
+        ++safetyWeeks;
+    }
+
+    // If maintenance was somehow invoked early or looped, ensure nextMaint is strictly after today
+    if (nextMaint <= today)
+        nextMaint = ShiftPackedDate(GetDateLastMaintenanceDay(), 7);
+
+    m_NextMaintenanceDate = nextMaint;
     CharacterDatabase.PExecute("UPDATE saved_variables SET NextMaintenanceDate = '" UI64FMTD "'", uint64(m_NextMaintenanceDate));
+
+    // Reload standing list for the just-completed week so online players receive fresh standings
+    sObjectMgr.LoadStandingList();
+
+    // Push flushed RP and pruned HK state into online sessions without clobbering DB with stale values
+    for (SessionMap::iterator itr = m_sessions.begin(); itr != m_sessions.end(); ++itr)
+    {
+        if (Player* plr = itr->second ? itr->second->GetPlayer() : nullptr)
+        {
+            if (!plr->IsInWorld())
+                continue;
+            auto it = updatedHonorByGuid.find(plr->GetGUIDLow());
+            float const* newRp = (it != updatedHonorByGuid.end()) ? &it->second : nullptr;
+            plr->OnHonorMaintenanceFlush(lastPruneBeforeDate, newRp);
+        }
+    }
 }
 
 void World::InitServerMaintenanceCheck()
@@ -2243,12 +2281,15 @@ void World::InitServerMaintenanceCheck()
     {
         DEBUG_LOG("Maintenance date not found in SavedVariables, reseting it now.");
         uint32 mDate = GetDateLastMaintenanceDay();
-        m_NextMaintenanceDate = mDate == GetDateToday() ?  mDate : mDate + 7;
+        m_NextMaintenanceDate = (mDate == GetDateToday()) ? mDate : ShiftPackedDate(mDate, 7);
         CharacterDatabase.PExecute("INSERT INTO saved_variables (NextMaintenanceDate) VALUES ('" UI64FMTD "')", uint64(m_NextMaintenanceDate));
     }
     else
     {
         m_NextMaintenanceDate = (*queryResult)[0].GetUInt64();
+        // Self-heal any legacy invalid day-of-year (> 365) from pre-fix +7 arithmetic
+        if (m_NextMaintenanceDate > 0)
+            m_NextMaintenanceDate = ShiftPackedDate(uint32(m_NextMaintenanceDate), 0);
     }
 
     if (m_NextMaintenanceDate <= GetDateToday())

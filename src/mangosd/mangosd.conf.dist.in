@@ -1894,10 +1894,19 @@ Dummy.Debug2 = 0
 #        Update interval (ms) for creatures fighting/evading bots plus bot pets/totems outside player range
 #        when AiPlayerbot.DisableBotOptimizations = 0. Recommended with PlayerBots: 200. Default: 0 (off)
 #
+#    Honor.BotCpMultiplier / Honor.BotWeeklyCpCap / Honor.DecayRate
+#        Classic PvP Honor fairness tuning for high-population PlayerBots realms (supports `.reload config`):
+#          Honor.BotCpMultiplier : CP multiplier for autonomous random bots (Default: 1.0; recommended: 0.25)
+#          Honor.BotWeeklyCpCap  : Weekly standing CP ceiling per random bot in LoadStandingList (0 = uncapped; recommended: 100000)
+#          Honor.DecayRate       : Weekly RP decay fraction (Default: 0.20 Blizzlike; 0.10 for solo-friendly play)
+#
 ###################################################################################################################
 
 ContentPhase = 4
 NoResetTalentsCost = 0
+Honor.BotCpMultiplier = 1.0
+Honor.BotWeeklyCpCap = 0
+Honor.DecayRate = 0.20
 
 DynamicRespawn.Enabled = 0
 Rate.Creature.Respawn = 1.0

@@ -6761,13 +6761,12 @@ void Player::UpdateHonor()
     float lastWeekHonor = 0.0f;
     float todayLostHonor = 0.0f;
 
-    uint32 today = sWorld.GetDateToday();
-
-    uint32 yesterday     = today - 1;
-    uint32 thisWeekBegin = sWorld.GetDateLastMaintenanceDay();
-    uint32 thisWeekEnd   = thisWeekBegin + 7;
-    uint32 lastWeekBegin = thisWeekBegin - 7;
-    uint32 lastWeekEnd   = lastWeekBegin + 7;
+    uint32 const today         = sWorld.GetDateToday();
+    uint32 const yesterday     = World::ShiftPackedDate(today, -1);
+    uint32 const thisWeekBegin = sWorld.GetDateLastMaintenanceDay();
+    uint32 const thisWeekEnd   = World::ShiftPackedDate(thisWeekBegin, 7);
+    uint32 const lastWeekBegin = World::ShiftPackedDate(thisWeekBegin, -7);
+    uint32 const lastWeekEnd   = thisWeekBegin;
 
     DETAIL_LOG("PLAYER: UpdateHonor");
 
@@ -6793,7 +6792,7 @@ void Player::UpdateHonor()
                     yesterdayKills++;
                 yesterdayHonor += itr->honorPoints;
             }
-            if ((itr->date >= thisWeekBegin) && (itr->date <= thisWeekEnd))
+            if ((itr->date >= thisWeekBegin) && (itr->date < thisWeekEnd))
             {
                 if (itr->isKill)
                     thisWeekKills++;
@@ -6821,13 +6820,8 @@ void Player::UpdateHonor()
     // STANDING
     SetHonorLastWeekStandingPos(sObjectMgr.GetHonorStandingPositionByGUID(GetGUIDLow(), GetTeam()));
 
-    // RANK POINTS
-    std::optional<HonorStanding> standing = sObjectMgr.GetHonorStandingByGUID(GetGUIDLow(), GetTeam());
-    float rankP = GetStoredHonor();
-    if (standing)
-        rankP += standing->rpEarning;
-
-    SetRankPoints(rankP);
+    // RANK POINTS — m_stored_honor already reflects the latest completed Wednesday maintenance flush
+    SetRankPoints(GetStoredHonor());
 
     // RIGHEST RANK
     // If the new rank is highest then the old one, then m_highest_rank is updated
@@ -6867,6 +6861,37 @@ void Player::UpdateHonor()
     // SetUInt32Value(PLAYER_FIELD_PVP_MEDALS/*???*/, (GetHonorHighestRankInfo().rank << 24) | 0x0F0001);
     // ITEM FIELD RANK REQUIRED
     SetByteValue(PLAYER_FIELD_BYTES, 3, GetHonorHighestRankInfo().rank);
+}
+
+void Player::OnHonorMaintenanceFlush(uint32 pruneBeforeDate, float const* updatedStoredHonor)
+{
+    if (updatedStoredHonor)
+        SetStoredHonor(*updatedStoredHonor);
+
+    if (pruneBeforeDate > 0 && !m_honorCP.empty())
+    {
+        HonorCPMap kept;
+        for (HonorCP const& cp : m_honorCP)
+        {
+            if (cp.state == HK_DELETED)
+                continue;
+            if (cp.date < pruneBeforeDate)
+            {
+                if (cp.isKill)
+                {
+                    if (cp.type == HONORABLE)
+                        ++m_stored_honorableKills;
+                    else if (cp.type == DISHONORABLE)
+                        ++m_stored_dishonorableKills;
+                }
+                continue;
+            }
+            kept.push_back(cp);
+        }
+        m_honorCP.swap(kept);
+    }
+
+    UpdateHonor();
 }
 
 void Player::ResetHonor()
@@ -6971,6 +6996,17 @@ bool Player::AddHonorCP(float honor, uint8 type, Unit* victim)
 {
     if (!honor)
         return false;
+
+    if (type == HONORABLE)
+    {
+        honor *= sWorld.getConfig(CONFIG_FLOAT_RATE_HONOR);
+#ifdef ENABLE_PLAYERBOTS
+        if (GetSession() && sPlayerbotAIConfig.IsInRandomAccountList(GetSession()->GetAccountId()))
+            honor *= sWorld.getConfig(CONFIG_FLOAT_HONOR_BOT_CP_MULTIPLIER);
+#endif
+        if (honor <= 0.0f)
+            return false;
+    }
 
     // If not victim, then give yourself
     if (!victim)
@@ -16188,14 +16224,24 @@ void Player::_SaveInventory()
         Item* item = m_items[i];
         if (!item || item->GetState() == ITEM_NEW) continue;
 
-        static SqlStatementID delInv ;
-        static SqlStatementID delItemInst ;
+        static SqlStatementID delInv;
+        static SqlStatementID delItemInst;
+        static SqlStatementID delItemLoot;
 
         SqlStatement stmt = CharacterDatabase.CreateStatement(delInv, "DELETE FROM character_inventory WHERE item = ?");
         stmt.PExecute(item->GetGUIDLow());
 
         stmt = CharacterDatabase.CreateStatement(delItemInst, "DELETE FROM item_instance WHERE guid = ?");
         stmt.PExecute(item->GetGUIDLow());
+
+        if (item->HasSavedLoot())
+        {
+            stmt = CharacterDatabase.CreateStatement(delItemLoot, "DELETE FROM item_loot WHERE guid = ?");
+            stmt.PExecute(item->GetGUIDLow());
+            item->SetLootState(ITEM_LOOT_NONE);
+            if (item->m_loot)
+                item->SetLootState(ITEM_LOOT_NEW);
+        }
 
         m_items[i]->FSetState(ITEM_NEW);
     }
