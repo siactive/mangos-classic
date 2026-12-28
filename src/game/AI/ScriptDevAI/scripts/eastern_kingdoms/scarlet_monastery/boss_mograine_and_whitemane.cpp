@@ -115,7 +115,14 @@ struct boss_scarlet_commander_mograineAI : public CombatAI
         m_creature->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_NPC);
         m_creature->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_UNINTERACTIBLE);
         m_creature->SetStandState(UNIT_STAND_STATE_STAND);
-        SetDeathPrevention(true);
+        bool whitemaneAlive = true;
+        if (m_instance)
+        {
+            Creature* pWhitemane = m_instance->GetSingleCreatureFromStorage(NPC_WHITEMANE, true);
+            if (pWhitemane && !pWhitemane->IsAlive())
+                whitemaneAlive = false;
+        }
+        SetDeathPrevention(whitemaneAlive);
         SetCombatScriptStatus(false);
     }
 
@@ -206,7 +213,7 @@ struct boss_scarlet_commander_mograineAI : public CombatAI
         // casted by player every 5 seconds while wielding Corrupted Ashbringer
         else if (pSpell->Id == SPELL_AB_EFFECT_000)
         {
-            if (m_instance->GetData(TYPE_ASHBRINGER_EVENT) == IN_PROGRESS)
+            if (m_instance && m_instance->GetData(TYPE_ASHBRINGER_EVENT) == IN_PROGRESS)
             {
                 pWho->GetMap()->ScriptsStart(SCRIPT_TYPE_RELAY, ASHBRINGER_RELAY_SCRIPT_ID, m_creature, pWho);
                 m_instance->SetData(TYPE_ASHBRINGER_EVENT, DONE);
@@ -365,7 +372,23 @@ struct boss_high_inquisitor_whitemaneAI : public CombatAI
     void JustRespawned() override
     {
         CombatAI::JustRespawned();
-        SetDeathPrevention(true);
+        bool mograineDead = false;
+        if (m_instance && m_instance->GetData(TYPE_MOGRAINE_AND_WHITE_EVENT) == FAIL)
+        {
+            Creature* pMograine = m_instance->GetSingleCreatureFromStorage(NPC_MOGRAINE, true);
+            if (!pMograine || !pMograine->IsAlive())
+                mograineDead = true;
+        }
+
+        if (mograineDead)
+        {
+            SetDeathPrevention(false);
+            SetMeleeEnabled(true);
+            SetReactState(REACT_AGGRESSIVE);
+            DisableCombatAction(WHITEMANE_ACTION_DEEP_SLEEP);
+        }
+        else
+            SetDeathPrevention(true);
     }
 
     void EnterEvadeMode() override
@@ -384,7 +407,7 @@ struct boss_high_inquisitor_whitemaneAI : public CombatAI
 
     void EnterCombat(Unit* /*enemy*/) override
     {
-        if (m_instance && m_instance->GetData(TYPE_MOGRAINE_AND_WHITE_EVENT) == IN_PROGRESS)
+        if (m_instance && (m_instance->GetData(TYPE_MOGRAINE_AND_WHITE_EVENT) == IN_PROGRESS || m_instance->GetData(TYPE_MOGRAINE_AND_WHITE_EVENT) == FAIL))
         {
             SetCombatScriptStatus(false);
             ResetCombatAction(WHITEMANE_ACTION_HEAL, 10000u);
@@ -476,19 +499,24 @@ struct boss_high_inquisitor_whitemaneAI : public CombatAI
             {
                 if (m_creature->GetHealthPercent() <= 50.0f)
                 {
-                    DoCastSpellIfCan(nullptr, SPELL_DEEPSLEEP, CAST_INTERRUPT_PREVIOUS);
-                    SetCombatMovement(false);
-                    SetMeleeEnabled(false);
-                    SetCombatScriptStatus(true);
-                    m_creature->SetTarget(nullptr);
-                    if (Creature* mograine = m_instance->GetSingleCreatureFromStorage(NPC_MOGRAINE))
+                    if (m_instance)
                     {
-                        SetCombatMovement(false);
-                        m_creature->AttackStop(true);
-                        float fX, fY, fZ;
-                        mograine->GetContactPoint(m_creature, fX, fY, fZ, INTERACTION_DISTANCE / 2.f);
-                        m_creature->GetMotionMaster()->Clear();
-                        m_creature->GetMotionMaster()->MovePoint(2, fX, fY, fZ, FORCED_MOVEMENT_RUN);
+                        if (Creature* mograine = m_instance->GetSingleCreatureFromStorage(NPC_MOGRAINE, true))
+                        {
+                            if (mograine->IsAlive())
+                            {
+                                DoCastSpellIfCan(nullptr, SPELL_DEEPSLEEP, CAST_INTERRUPT_PREVIOUS);
+                                SetCombatMovement(false);
+                                SetMeleeEnabled(false);
+                                SetCombatScriptStatus(true);
+                                m_creature->SetTarget(nullptr);
+                                m_creature->AttackStop(true);
+                                float fX, fY, fZ;
+                                mograine->GetContactPoint(m_creature, fX, fY, fZ, INTERACTION_DISTANCE / 2.f);
+                                m_creature->GetMotionMaster()->Clear();
+                                m_creature->GetMotionMaster()->MovePoint(2, fX, fY, fZ, FORCED_MOVEMENT_RUN);
+                            }
+                        }
                     }
                     DisableCombatAction(action);
                 }

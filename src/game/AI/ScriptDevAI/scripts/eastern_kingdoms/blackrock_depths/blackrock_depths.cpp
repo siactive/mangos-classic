@@ -72,6 +72,9 @@ bool GOUse_go_shadowforge_brazier(Player* /*pPlayer*/, GameObject* pGo)
 {
     if (ScriptedInstance* pInstance = (ScriptedInstance*)pGo->GetInstanceData())
     {
+        if (pInstance->GetData(TYPE_LYCEUM) == DONE)
+            return false;
+
         if (pInstance->GetData(TYPE_LYCEUM) == IN_PROGRESS)
             pInstance->SetData(TYPE_LYCEUM, DONE);
         else
@@ -625,6 +628,22 @@ struct npc_phalanxAI : public npc_escortAI
 
                 m_creature->SetFacingTo(m_fKeepDoorOrientation);
                 break;
+        }
+    }
+
+    void JustDied(Unit* /*pKiller*/) override
+    {
+        if (!m_pInstance)
+            return;
+
+        // If Horde kills Phalanx before the 10s patrol timer finishes, still trigger the bar patrol and open GO_BAR_DOOR
+        if ((uiCallPatrolTimer || m_pInstance->GetData(TYPE_PLUGGER) == IN_PROGRESS || m_pInstance->GetData(TYPE_PLUGGER) == DONE) &&
+            m_pInstance->GetData(TYPE_BAR) != IN_PROGRESS && m_pInstance->GetData(TYPE_BAR) != DONE)
+        {
+            if (m_pInstance->GetData(TYPE_PLUGGER) == IN_PROGRESS)
+                m_pInstance->SetData(TYPE_PLUGGER, DONE);
+            m_pInstance->SetData(TYPE_BAR, IN_PROGRESS);
+            uiCallPatrolTimer = 0;
         }
     }
 
@@ -1847,7 +1866,7 @@ enum
 
 struct npc_ironhand_guardianAI : public ScriptedAI
 {
-    npc_ironhand_guardianAI(Creature* creature) : ScriptedAI(creature)
+    npc_ironhand_guardianAI(Creature* creature) : ScriptedAI(creature), m_phase(0)
     {
         instance = (ScriptedInstance*)creature->GetInstanceData();
         Reset();

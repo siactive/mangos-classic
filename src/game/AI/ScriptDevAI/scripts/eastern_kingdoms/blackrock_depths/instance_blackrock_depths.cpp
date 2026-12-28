@@ -129,9 +129,29 @@ void instance_blackrock_depths::OnObjectCreate(GameObject* pGo)
 {
     switch (pGo->GetEntry())
     {
+        case GO_ARENA_3:
+            if (GetData(TYPE_RING_OF_LAW) == DONE)
+                pGo->SetGoState(GO_STATE_ACTIVE);
+            break;
+        case GO_SECRET_DOOR:
+            if (GetData(TYPE_VAULT) == DONE)
+                pGo->SetGoState(GO_STATE_ACTIVE);
+            break;
+        case GO_TOMB_EXIT:
+            if (GetData(TYPE_TOMB_OF_SEVEN) == DONE)
+                pGo->SetGoState(GO_STATE_ACTIVE);
+            break;
+        case GO_GOLEM_ROOM_N:
+        case GO_GOLEM_ROOM_S:
+            if (GetData(TYPE_LYCEUM) == DONE)
+                pGo->SetGoState(GO_STATE_ACTIVE);
+            break;
+        case GO_THRONE_ROOM:
+            if (GetData(TYPE_IRON_HALL) == DONE)
+                pGo->SetGoState(GO_STATE_ACTIVE);
+            break;
         case GO_ARENA_1:
         case GO_ARENA_2:
-        case GO_ARENA_3:
         case GO_ARENA_4:
         case GO_SHADOW_LOCK:
         case GO_SHADOW_MECHANISM:
@@ -140,15 +160,10 @@ void instance_blackrock_depths::OnObjectCreate(GameObject* pGo)
         case GO_BAR_KEG_SHOT:
         case GO_BAR_KEG_TRAP:
         case GO_TOMB_ENTER:
-        case GO_TOMB_EXIT:
         case GO_LYCEUM:
-        case GO_GOLEM_ROOM_N:
-        case GO_GOLEM_ROOM_S:
-        case GO_THRONE_ROOM:
         case GO_SPECTRAL_CHALICE:
         case GO_CHEST_SEVEN:
         case GO_ARENA_SPOILS:
-        case GO_SECRET_DOOR:
         case GO_SECRET_SAFE:
         case GO_JAIL_DOOR_SUPPLY:
         case GO_JAIL_SUPPLY_CRATE:
@@ -315,7 +330,8 @@ void instance_blackrock_depths::SetData(uint32 uiType, uint32 uiData)
         case TYPE_FLAMELASH:
             for (int i = 0; i < MAX_DWARF_RUNES; ++i)
                 DoUseDoorOrButton(GO_DWARFRUNE_A01 + i);
-            return;
+            m_auiEncounter[7] = uiData;
+            break;
         case TYPE_HURLEY:
             if (uiData == SPECIAL)
             {
@@ -454,7 +470,7 @@ void instance_blackrock_depths::Load(const char* chrIn)
                >> m_auiEncounter[12];
 
     for (uint8 i = 0; i < MAX_ENCOUNTER; ++i)
-        if (m_auiEncounter[i] == IN_PROGRESS && i != TYPE_IRON_HALL) // specific check for Iron Hall event: once started, it never stops, the Ironhall Guardians switch to flamethrower mode and never stop even after event completion, i.e. the event remains started if Magmus resets
+        if (m_auiEncounter[i] == IN_PROGRESS && i != (TYPE_IRON_HALL - 1)) // specific check for Iron Hall event (0-indexed slot 5): once started, it never stops, the Ironhall Guardians switch to flamethrower mode and never stop even after event completion, i.e. the event remains started if Magmus resets
             m_auiEncounter[i] = NOT_STARTED;
 
     OUT_LOAD_INST_DATA_COMPLETE;
@@ -695,34 +711,38 @@ void instance_blackrock_depths::HandleBarPatrol(uint8 uiStep)
     switch (uiStep)
     {
         case 0:
-            if (Creature* pPlugger = GetSingleCreatureFromStorage(NPC_PLUGGER_SPAZZRING))
+        {
+            // Open the bar door even if Plugger's corpse already despawned
+            if (!m_bIsBarDoorOpen)
             {
-                // if relevant, open the bar door and tell the instance it is open
-                if (!m_bIsBarDoorOpen)
-                {
-                    DoUseDoorOrButton(GO_BAR_DOOR);
-                    SetBarDoorIsOpen();
-                }
+                DoUseDoorOrButton(GO_BAR_DOOR);
+                SetBarDoorIsOpen();
+            }
 
+            Creature* pPlugger = GetSingleCreatureFromStorage(NPC_PLUGGER_SPAZZRING, true);
+            WorldObject* pSummoner = pPlugger ? static_cast<WorldObject*>(pPlugger) : static_cast<WorldObject*>(GetPlayerInMap());
+            if (pSummoner)
+            {
                 // One Fireguard Destroyer and two Anvilrage Officers are spawned
                 for (unsigned int i : aBarPatrolId)
                 {
                     float fX, fY, fZ;
                     // spawn them behind the bar door
-                    pPlugger->GetRandomPoint(aBarPatrolPositions[0][0], aBarPatrolPositions[0][1], aBarPatrolPositions[0][2], 2.0f, fX, fY, fZ);
-                    if (Creature* pSummoned = pPlugger->SummonCreature(i, fX, fY, fZ, aBarPatrolPositions[0][3], TEMPSPAWN_DEAD_DESPAWN, 0))
+                    pSummoner->GetRandomPoint(aBarPatrolPositions[0][0], aBarPatrolPositions[0][1], aBarPatrolPositions[0][2], 2.0f, fX, fY, fZ);
+                    if (Creature* pSummoned = pSummoner->SummonCreature(i, fX, fY, fZ, aBarPatrolPositions[0][3], TEMPSPAWN_DEAD_DESPAWN, 0))
                     {
                         m_sBarPatrolGuids.insert(pSummoned->GetObjectGuid());
                         // move them to the Grim Guzzler
-                        pPlugger->GetRandomPoint(aBarPatrolPositions[1][0], aBarPatrolPositions[1][1], aBarPatrolPositions[1][2], 2.0f, fX, fY, fZ);
+                        pSummoner->GetRandomPoint(aBarPatrolPositions[1][0], aBarPatrolPositions[1][1], aBarPatrolPositions[1][2], 2.0f, fX, fY, fZ);
                         pSummoned->GetMotionMaster()->MoveIdle();
                         pSummoned->GetMotionMaster()->MovePoint(0, fX, fY, fZ);
                     }
                 }
                 // start timer to handle the yells
                 m_uiPatrolTimer = 4000;
-                break;
             }
+            break;
+        }
         case 1:
             for (auto m_sBarPatrolGuid : m_sBarPatrolGuids)
             {

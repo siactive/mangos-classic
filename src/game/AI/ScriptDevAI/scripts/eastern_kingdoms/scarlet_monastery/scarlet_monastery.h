@@ -54,11 +54,15 @@ class instance_scarlet_monastery : public ScriptedInstance
         void SetData(uint32 uiType, uint32 uiData) override;
         uint32 GetData(uint32 uiData) const override;
 
+        const char* Save() const override { return m_strInstData.c_str(); }
+        void Load(const char* chrIn) override;
+
         bool DoHandleAreaTrigger(AreaTriggerEntry const* areaTrigger);
 
     private:
         GuidSet m_sAshbringerFriendlyGuids;
         uint32 m_auiEncounter[MAX_ENCOUNTER];
+        std::string m_strInstData;
 };
 
 #endif

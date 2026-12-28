@@ -48,6 +48,8 @@ void instance_maraudon::OnObjectCreate(GameObject* go)
             break;
         case GO_CORRUPTION_SPEWER:
             break;
+        default:
+            return;
     }
     m_goEntryGuidStore[go->GetEntry()] = go->GetObjectGuid();
 }
@@ -66,13 +68,13 @@ void instance_maraudon::SetData(uint32 type, uint32 data)
             // If Noxxion encounter is done or spewer attacked, stop spewing larvas
             case DONE:
                 // Destroy the corruption spewer near Noxxion
-                if (GameObject* go = GetSingleGameObjectFromStorage(GO_CORRUPTION_SPEWER))
+                if (GameObject* go = GetSingleGameObjectFromStorage(GO_CORRUPTION_SPEWER, true))
                     go->SetLootState(GO_ACTIVATED);
                 // no break, the special part is also executed
             case SPECIAL:
                 m_spewLarvaTimer = 0;
                 // Destroy the larva spewer if not already done
-                if (GameObject* go = GetSingleGameObjectFromStorage(GO_LARVA_SPEWER))
+                if (GameObject* go = GetSingleGameObjectFromStorage(GO_LARVA_SPEWER, true))
                 {
                     if (go->GetLootState() != GO_ACTIVATED)
                         go->SetLootState(GO_ACTIVATED);
@@ -151,7 +153,7 @@ void instance_maraudon::Update(uint32 uiDiff)
     {
         if (m_spewLarvaTimer <= uiDiff)
         {
-            if (GameObject* pGo = GetSingleGameObjectFromStorage(GO_LARVA_SPEWER))
+            if (GameObject* pGo = GetSingleGameObjectFromStorage(GO_LARVA_SPEWER, true))
                 pGo->SummonCreature(NPC_SPEWED_LARVA, spawnLocation.x, spawnLocation.y, spawnLocation.z, spawnLocation.o, TEMPSPAWN_TIMED_DESPAWN, 10 * MINUTE * IN_MILLISECONDS); // Despawn is handled by DBScript we just want to avoid an infinite number of larvas near Noxxion
             m_spewLarvaTimer = 1 * MINUTE * IN_MILLISECONDS;
         }

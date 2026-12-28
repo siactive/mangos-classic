@@ -92,8 +92,6 @@ void instance_gnomeregan::SetData(uint32 uiType, uint32 uiData)
                         if (GameObject* pCharge = instance->GetGameObject(*itr))
                             lExplosiveCharges.push_back(pCharge);
                     }
-                    m_luiExplosiveChargeGUIDs.clear();
-
                     // Sort from east to west
                     lExplosiveCharges.sort(sortFromEastToWest);
 
@@ -104,6 +102,7 @@ void instance_gnomeregan::SetData(uint32 uiType, uint32 uiData)
                     GameObject* pCaveInNorth = GetSingleGameObjectFromStorage(GO_CAVE_IN_NORTH);
                     if (pCaveInSouth && pCaveInNorth)
                     {
+                        m_luiExplosiveChargeGUIDs.clear();
                         for (auto& lExplosiveCharge : lExplosiveCharges)
                         {
                             if (lExplosiveCharge->GetDistanceOrder(pCaveInSouth, pCaveInNorth) && uiCounterSouth < MAX_EXPLOSIVES_PER_SIDE)

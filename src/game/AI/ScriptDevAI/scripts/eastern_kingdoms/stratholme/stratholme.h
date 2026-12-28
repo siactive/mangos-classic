@@ -186,7 +186,7 @@ static const Position scourgeInvaders[] =             // Attack when players cle
 {
     {3614.702f, -3187.642f, 131.406f, 4.024f},              // Timmy. TIMMYYYYYYY !!!
     {3647.36f, -3139.70f, 134.78f, 2.1962f},                // Entrance
-    {3642.50f, -3106.24f, 314.18f, 0.5210f},
+    {3642.50f, -3106.24f, 134.18f, 0.5210f},
     {3547.85f, -3076.46f, 135.00f, 2.2269f},                // Inner Bastion
     {3512.21f, -3066.85f, 135.00f, 3.7136f},
     {3492.44f, -3077.72f, 135.00f, 2.1680f},                // Crimson Throne

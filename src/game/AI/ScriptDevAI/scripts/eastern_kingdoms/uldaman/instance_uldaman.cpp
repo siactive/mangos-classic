@@ -99,6 +99,7 @@ void instance_uldaman::SetData(uint32 uiType, uint32 uiData)
             else if (uiData == IN_PROGRESS)
             {
                 // Also do a reset before starting the event - this will respawn dead Keepers
+                m_uiStoneKeepersFallen = 0;
                 DoResetKeeperEvent();
                 m_uiKeeperCooldown = 5000;
             }
@@ -149,7 +150,7 @@ void instance_uldaman::Load(const char* chrIn)
 
     for (uint32& i : m_auiEncounter)
     {
-        if (i == IN_PROGRESS)
+        if (i == IN_PROGRESS || i == SPECIAL)
             i = NOT_STARTED;
     }
 

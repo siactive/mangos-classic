@@ -265,19 +265,19 @@ void instance_stratholme::SetData(uint32 type, uint32 data)
                     DoUseDoorOrButton(GO_PORT_GAUNTLET);
                 }
 
-                uint32 abomCount = m_abominationGUIDs.size();
-                for (auto abomGuid : m_abominationGUIDs)
+                uint32 abomCount = 0;
+                for (auto it = m_abominationGUIDs.begin(); it != m_abominationGUIDs.end(); )
                 {
-                    if (Creature* abom = instance->GetCreature(abomGuid))
+                    if (Creature* abom = instance->GetCreature(*it))
                     {
-                        if (!abom->IsAlive())
-                            --abomCount;
+                        if (abom->IsAlive())
+                            ++abomCount;
+                        ++it;
                     }
                     else
                     {
-                        // Remove obsolete guid from set and decrement count
-                        m_abominationGUIDs.erase(abomGuid);
-                        --abomCount;
+                        // Remove obsolete guid from set safely without iterator invalidation
+                        it = m_abominationGUIDs.erase(it);
                     }
                 }
 
@@ -290,10 +290,15 @@ void instance_stratholme::SetData(uint32 type, uint32 data)
                     // No more handlng of Abominations
                     m_slaughterSquareTimer = 0;
 
-                    if (Creature* baron = GetSingleCreatureFromStorage(NPC_BARON))
+                    Creature* baron = GetSingleCreatureFromStorage(NPC_BARON, true);
+                    WorldObject* summoner = baron ? static_cast<WorldObject*>(baron) : static_cast<WorldObject*>(GetPlayerInMap());
+                    if (summoner)
                     {
-                        DoScriptText(SAY_ANNOUNCE_RAMSTEIN, baron);
-                        if (Creature* ramstein = baron->SummonCreature(NPC_RAMSTEIN, stratholmeLocation[2].x, stratholmeLocation[2].y, stratholmeLocation[2].z, stratholmeLocation[2].o, TEMPSPAWN_DEAD_DESPAWN, 0))
+                        if (baron)
+                            DoScriptText(SAY_ANNOUNCE_RAMSTEIN, baron);
+                        else
+                            DoOrSimulateScriptTextForThisInstance(SAY_ANNOUNCE_RAMSTEIN, NPC_BARON);
+                        if (Creature* ramstein = summoner->SummonCreature(NPC_RAMSTEIN, stratholmeLocation[2].x, stratholmeLocation[2].y, stratholmeLocation[2].z, stratholmeLocation[2].o, TEMPSPAWN_DEAD_DESPAWN, 0))
                             ramstein->GetMotionMaster()->MovePoint(0, stratholmeLocation[5].x, stratholmeLocation[5].y, stratholmeLocation[5].z);
 
                         debug_log("SD2: Instance Stratholme - Slaughter event: Ramstein spawned.");
@@ -317,13 +322,15 @@ void instance_stratholme::SetData(uint32 type, uint32 data)
                 m_undeadGUIDs.clear();
 
                 // Summon 5 guards
-                if (Creature* baron = GetSingleCreatureFromStorage(NPC_BARON))
+                Creature* baron = GetSingleCreatureFromStorage(NPC_BARON, true);
+                WorldObject* summoner = baron ? static_cast<WorldObject*>(baron) : static_cast<WorldObject*>(GetPlayerInMap());
+                if (summoner)
                 {
                     for (uint8 i = 0; i < 5; ++i)
                     {
                         float fX, fY, fZ;
-                        baron->GetRandomPoint(stratholmeLocation[6].x, stratholmeLocation[6].y, stratholmeLocation[6].z, 5.0f, fX, fY, fZ);
-                        if (Creature* temp = baron->SummonCreature(NPC_BLACK_GUARD, stratholmeLocation[6].x, stratholmeLocation[6].y, stratholmeLocation[6].z, stratholmeLocation[6].o, TEMPSPAWN_DEAD_DESPAWN, 0))
+                        summoner->GetRandomPoint(stratholmeLocation[6].x, stratholmeLocation[6].y, stratholmeLocation[6].z, 5.0f, fX, fY, fZ);
+                        if (Creature* temp = summoner->SummonCreature(NPC_BLACK_GUARD, stratholmeLocation[6].x, stratholmeLocation[6].y, stratholmeLocation[6].z, stratholmeLocation[6].o, TEMPSPAWN_DEAD_DESPAWN, 0))
                             m_guardGUIDs.push_back(temp->GetObjectGuid());
                     }
 
@@ -455,14 +462,14 @@ void instance_stratholme::SetData(uint32 type, uint32 data)
                 DoUseDoorOrButton(GO_PORT_GAUNTLET);
             if (data == DONE)
             {
-                if (Creature* baron = GetSingleCreatureFromStorage(NPC_BARON))
+                if (Creature* baron = GetSingleCreatureFromStorage(NPC_BARON, true))
                     DoScriptText(SAY_UNDEAD_DEFEAT, baron);
+                else
+                    DoOrSimulateScriptTextForThisInstance(SAY_UNDEAD_DEFEAT, NPC_BARON);
                 DoUseDoorOrButton(GO_ZIGGURAT_DOOR_5);
             }
             m_auiEncounter[type] = data;
-
-            // No need to save anything here, so return
-            return;
+            break;
         case TYPE_POSTMASTER:
             m_auiEncounter[type] = data;
             if (data == IN_PROGRESS)
@@ -496,7 +503,8 @@ void instance_stratholme::SetData(uint32 type, uint32 data)
         std::ostringstream saveStream;
         saveStream << m_auiEncounter[0] << " " << m_auiEncounter[1] << " " << m_auiEncounter[2] << " "
                    << m_auiEncounter[3] << " " << m_auiEncounter[4] << " " << m_auiEncounter[5] << " "
-                   << m_auiEncounter[6] << " " << m_auiEncounter[7];
+                   << m_auiEncounter[6] << " " << m_auiEncounter[7] << " " << m_auiEncounter[8] << " "
+                   << m_auiEncounter[9];
 
         m_strInstData = saveStream.str();
 
@@ -518,6 +526,11 @@ void instance_stratholme::Load(const char* chrIn)
     std::istringstream loadStream(chrIn);
     loadStream >> m_auiEncounter[0] >> m_auiEncounter[1] >> m_auiEncounter[2] >> m_auiEncounter[3]
                >> m_auiEncounter[4] >> m_auiEncounter[5] >> m_auiEncounter[6] >> m_auiEncounter[7];
+    // Optional fields 8..9 (backward compatible with older 8-field saves)
+    if (!(loadStream >> m_auiEncounter[8]))
+        m_auiEncounter[8] = NOT_STARTED;
+    if (!(loadStream >> m_auiEncounter[9]))
+        m_auiEncounter[9] = NOT_STARTED;
 
     for (uint32& i : m_auiEncounter)
     {
@@ -548,6 +561,7 @@ uint32 instance_stratholme::GetData(uint32 type) const
         case TYPE_BARON:
         case TYPE_AURIUS:
         case TYPE_BARTHILAS_RUN:
+        case TYPE_BLACK_GUARDS:
         case TYPE_POSTMASTER:
             return m_auiEncounter[type];
         default:
@@ -1016,12 +1030,13 @@ void instance_stratholme::Update(uint32 diff)
         // Check that the trap is not on cooldown, if so check if player/pet is in range
         if (m_gateTrapTimers[i][0])
         {
-            m_gateTrapTimers[i][0] -= diff;
             if (m_gateTrapTimers[i][0] <= diff)
             {
                 debug_log("SD2: Instance Stratholme - Rat Trap reseted %u.", i);
                 m_gateTrapTimers[i][0] = 0;
             }
+            else
+                m_gateTrapTimers[i][0] -= diff;
         }
         else
         {
@@ -1209,13 +1224,15 @@ void instance_stratholme::Update(uint32 diff)
         {
             if (m_mindlessSummonTimer <= diff)
             {
-                if (Creature* baron = GetSingleCreatureFromStorage(NPC_BARON))
+                Creature* baron = GetSingleCreatureFromStorage(NPC_BARON, true);
+                WorldObject* summoner = baron ? static_cast<WorldObject*>(baron) : static_cast<WorldObject*>(GetPlayerInMap());
+                if (summoner)
                 {
                     // Summon mindless skeletons and move them to random point in the center of the square
-                    if (Creature* temp = baron->SummonCreature(NPC_MINDLESS_UNDEAD, stratholmeLocation[4].x, stratholmeLocation[4].y, stratholmeLocation[4].z, stratholmeLocation[4].o, TEMPSPAWN_DEAD_DESPAWN, 0))
+                    if (Creature* temp = summoner->SummonCreature(NPC_MINDLESS_UNDEAD, stratholmeLocation[4].x, stratholmeLocation[4].y, stratholmeLocation[4].z, stratholmeLocation[4].o, TEMPSPAWN_DEAD_DESPAWN, 0))
                     {
                         float fX, fY, fZ;
-                        baron->GetRandomPoint(stratholmeLocation[5].x, stratholmeLocation[5].y, stratholmeLocation[5].z, 20.0f, fX, fY, fZ);
+                        summoner->GetRandomPoint(stratholmeLocation[5].x, stratholmeLocation[5].y, stratholmeLocation[5].z, 20.0f, fX, fY, fZ);
                         temp->SetWalk(false);
                         temp->GetMotionMaster()->MovePoint(0, fX, fY, fZ);
                         m_undeadGUIDs.push_back(temp->GetObjectGuid());

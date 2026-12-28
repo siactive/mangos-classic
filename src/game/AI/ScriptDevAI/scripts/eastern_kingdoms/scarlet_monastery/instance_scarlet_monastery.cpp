@@ -68,18 +68,33 @@ void instance_scarlet_monastery::OnCreatureCreate(Creature* pCreature)
 
 void instance_scarlet_monastery::OnCreatureDeath(Creature* pCreature)
 {
-    if (pCreature->GetEntry() == NPC_INTERROGATOR_VISHAS)
+    switch (pCreature->GetEntry())
     {
-        // Any other actions to do with Vorrel? setStandState?
-        if (Creature* pVorrel = GetSingleCreatureFromStorage(NPC_VORREL))
-            DoScriptText(SAY_TRIGGER_VORREL, pVorrel);
+        case NPC_INTERROGATOR_VISHAS:
+            // Any other actions to do with Vorrel? setStandState?
+            if (Creature* pVorrel = GetSingleCreatureFromStorage(NPC_VORREL, true))
+                DoScriptText(SAY_TRIGGER_VORREL, pVorrel);
+            break;
+        case NPC_MOGRAINE:
+        case NPC_WHITEMANE:
+        {
+            Creature* pMograine = GetSingleCreatureFromStorage(NPC_MOGRAINE, true);
+            Creature* pWhitemane = GetSingleCreatureFromStorage(NPC_WHITEMANE, true);
+            if ((!pMograine || !pMograine->IsAlive()) && (!pWhitemane || !pWhitemane->IsAlive()))
+                SetData(TYPE_MOGRAINE_AND_WHITE_EVENT, DONE);
+            break;
+        }
     }
 }
 
 void instance_scarlet_monastery::OnObjectCreate(GameObject* pGo)
 {
     if (pGo->GetEntry() == GO_WHITEMANE_DOOR)
+    {
         m_goEntryGuidStore[GO_WHITEMANE_DOOR] = pGo->GetObjectGuid();
+        if (m_auiEncounter[0] == DONE)
+            pGo->SetGoState(GO_STATE_ACTIVE);
+    }
     else if (pGo->GetEntry() == GO_CHAPEL_DOOR)
         m_goEntryGuidStore[GO_CHAPEL_DOOR] = pGo->GetObjectGuid();
 }
@@ -106,38 +121,37 @@ void instance_scarlet_monastery::SetData(uint32 uiType, uint32 uiData)
         if (uiData == IN_PROGRESS)
             DoUseDoorOrButton(GO_WHITEMANE_DOOR);
         if (uiData == FAIL)
+        {
+            Creature* pWhitemane = GetSingleCreatureFromStorage(NPC_WHITEMANE, true);
+            Creature* pMograine = GetSingleCreatureFromStorage(NPC_MOGRAINE, true);
+            if (!pWhitemane || !pMograine)
+                return;
+            if (pWhitemane->IsAlive() && pMograine->IsAlive())
             {
-                Creature* pWhitemane = GetSingleCreatureFromStorage(NPC_WHITEMANE);
-                if(!pWhitemane)
-                    return;
-                Creature* pMograine = GetSingleCreatureFromStorage(NPC_MOGRAINE);
-                if(!pMograine)
-                    return;
-                if(pWhitemane->IsAlive() && pMograine->IsAlive())
-                {
-                    pWhitemane->SetRespawnDelay(30, true);
-                    pWhitemane->ForcedDespawn();
-                    pMograine->SetRespawnDelay(30, true);
-                    pMograine->ForcedDespawn();
-                    DoUseDoorOrButton(GO_WHITEMANE_DOOR);
-                    m_auiEncounter[0] = NOT_STARTED;
-                    return;
-                }
-                if(!pMograine->IsAlive() && pWhitemane->IsAlive())
-                {
-                    pWhitemane->SetRespawnDelay(30, true);
-                    pWhitemane->ForcedDespawn();
-                    DoUseDoorOrButton(GO_WHITEMANE_DOOR);
-                    m_auiEncounter[0] = uiData;
-                    return;
-                }
-                if(!pWhitemane->IsAlive() && pMograine->IsAlive())
-                {
-                    pMograine->ForcedDespawn();
-                    m_auiEncounter[0] = uiData;
-                    return;
-                }
+                pWhitemane->SetRespawnDelay(30, true);
+                pWhitemane->ForcedDespawn();
+                pMograine->SetRespawnDelay(30, true);
+                pMograine->ForcedDespawn();
+                DoUseDoorOrButton(GO_WHITEMANE_DOOR);
+                m_auiEncounter[0] = NOT_STARTED;
+                return;
             }
+            if (!pMograine->IsAlive() && pWhitemane->IsAlive())
+            {
+                // Mograine is permanently dead; keep GO_WHITEMANE_DOOR open so Whitemane remains reachable after respawn
+                pWhitemane->SetRespawnDelay(30, true);
+                pWhitemane->ForcedDespawn();
+                m_auiEncounter[0] = uiData;
+                return;
+            }
+            if (!pWhitemane->IsAlive() && pMograine->IsAlive())
+            {
+                pMograine->SetRespawnDelay(30, true);
+                pMograine->ForcedDespawn();
+                m_auiEncounter[0] = uiData;
+                return;
+            }
+        }
 
         m_auiEncounter[0] = uiData;
     }
@@ -158,6 +172,40 @@ void instance_scarlet_monastery::SetData(uint32 uiType, uint32 uiData)
         }
         m_auiEncounter[1] = uiData;
     }
+
+    if (uiData == DONE)
+    {
+        OUT_SAVE_INST_DATA;
+
+        std::ostringstream saveStream;
+        saveStream << m_auiEncounter[0] << " " << m_auiEncounter[1];
+        m_strInstData = saveStream.str();
+
+        SaveToDB();
+        OUT_SAVE_INST_DATA_COMPLETE;
+    }
+}
+
+void instance_scarlet_monastery::Load(const char* chrIn)
+{
+    if (!chrIn)
+    {
+        OUT_LOAD_INST_DATA_FAIL;
+        return;
+    }
+
+    OUT_LOAD_INST_DATA(chrIn);
+
+    std::istringstream loadStream(chrIn);
+    loadStream >> m_auiEncounter[0] >> m_auiEncounter[1];
+
+    for (uint32& i : m_auiEncounter)
+    {
+        if (i == IN_PROGRESS || i == SPECIAL)
+            i = NOT_STARTED;
+    }
+
+    OUT_LOAD_INST_DATA_COMPLETE;
 }
 
 uint32 instance_scarlet_monastery::GetData(uint32 uiData) const

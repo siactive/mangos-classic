@@ -187,9 +187,25 @@ void instance_scholomance::SetData(uint32 uiType, uint32 uiData)
             m_auiEncounter[uiType] = uiData;
             break;
         case TYPE_GANDLING:
+            // Prevent duplicate state transitions from double-toggling GO_GATE_GANDLING
+            if (m_auiEncounter[uiType] == uiData)
+                break;
             m_auiEncounter[uiType] = uiData;
             // Close the door to main room, because the encounter will take place only in the main hall and random around all the 6 rooms
             DoUseDoorOrButton(GO_GATE_GANDLING);
+            if (uiData == FAIL)
+            {
+                // Reopen any sealed side-room gates and clear tracked adds on wipe
+                for (auto& itr : m_mGandlingData)
+                {
+                    if (itr.second.m_bIsActive)
+                    {
+                        itr.second.m_bIsActive = false;
+                        DoUseDoorOrButton(itr.second.m_doorGuid);
+                    }
+                    itr.second.m_sAddGuids.clear();
+                }
+            }
             break;
     }
 
@@ -220,7 +236,7 @@ void instance_scholomance::DoSpawnGandlingIfCan(bool bByPlayerEnter)
         return;
 
     // Summon only once
-    if (GetSingleCreatureFromStorage(NPC_DARKMASTER_GANDLING))
+    if (GetSingleCreatureFromStorage(NPC_DARKMASTER_GANDLING, true))
         return;
 
     Player* pPlayer = GetPlayerInMap();

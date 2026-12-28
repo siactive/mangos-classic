@@ -162,18 +162,22 @@ void instance_sunken_temple::SetData(uint32 uiType, uint32 uiData)
         case TYPE_PROTECTORS:
             if (uiData == DONE)
             {
-                --m_uiProtectorsRemaining;
+                if (m_auiEncounter[uiType] == DONE)
+                    break;
+                if (m_uiProtectorsRemaining > 0)
+                    --m_uiProtectorsRemaining;
                 if (!m_uiProtectorsRemaining)
                 {
                     m_auiEncounter[uiType] = uiData;
-                    DoUseDoorOrButton(GO_JAMMALAN_BARRIER);
+                    if (GetSingleGameObjectFromStorage(GO_JAMMALAN_BARRIER, true))
+                        DoUseDoorOrButton(GO_JAMMALAN_BARRIER);
                     // Intro yell
                     DoOrSimulateScriptTextForThisInstance(SAY_JAMMALAN_INTRO, NPC_JAMMALAN);
 
-                    if (Creature* jammalan = GetSingleCreatureFromStorage(NPC_JAMMALAN))
+                    if (Creature* jammalan = GetSingleCreatureFromStorage(NPC_JAMMALAN, true))
                         jammalan->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER);
 
-                    if (Creature* ogom = GetSingleCreatureFromStorage(NPC_OGOM))
+                    if (Creature* ogom = GetSingleCreatureFromStorage(NPC_OGOM, true))
                         ogom->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER);
                 }
             }
@@ -181,7 +185,7 @@ void instance_sunken_temple::SetData(uint32 uiType, uint32 uiData)
         case TYPE_JAMMALAN:
             if (uiData == DONE)
             {
-                if (Creature* pEranikus = GetSingleCreatureFromStorage(NPC_SHADE_OF_ERANIKUS))
+                if (Creature* pEranikus = GetSingleCreatureFromStorage(NPC_SHADE_OF_ERANIKUS, true))
                     pEranikus->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER);
             }
             m_auiEncounter[uiType] = uiData;
@@ -197,9 +201,10 @@ void instance_sunken_temple::SetData(uint32 uiType, uint32 uiData)
                 if (!shadeofHakkar)
                     return;
 
-                if (shadeofHakkar->HasAura(SPELL_SUPPRESSION) && !m_suppressionTimer)
+                if (shadeofHakkar->HasAura(SPELL_SUPPRESSION))
                 {
-                    m_suppressionTimer = 20 * IN_MILLISECONDS;
+                    if (!m_suppressionTimer)
+                        m_suppressionTimer = 20 * IN_MILLISECONDS;
                     return; // Return to avoid handling one of the flames dousing
                 }
 
@@ -309,7 +314,7 @@ void instance_sunken_temple::SetData(uint32 uiType, uint32 uiData)
 void instance_sunken_temple::DoSpawnAtalarionIfCan()
 {
     // Return if already summoned
-    if (GetSingleCreatureFromStorage(NPC_ATALARION))
+    if (GetSingleCreatureFromStorage(NPC_ATALARION, true))
         return;
 
     Player* pPlayer = GetPlayerInMap();

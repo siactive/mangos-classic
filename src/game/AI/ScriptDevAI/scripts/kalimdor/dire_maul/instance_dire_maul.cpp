@@ -61,15 +61,30 @@ void instance_dire_maul::Update(uint32 /*uiDiff*/)
 
 void instance_dire_maul::OnPlayerEnter(Player* pPlayer)
 {
+    // Only adjust the West/North library door when entering North or West (DM East is at y < -100)
+    if (pPlayer->GetPositionY() <= -100.0f)
+        return;
+
     // figure where to enter to set library doors accordingly
     // Enter DM North first
     if (pPlayer->IsWithinDist2d(260.0f, -20.0f, 20.0f) && m_auiEncounter[TYPE_WARPWOOD] != DONE)
         m_bDoNorthBeforeWest = true;
-    else
+    else if (pPlayer->GetPositionX() < 200.0f)
         m_bDoNorthBeforeWest = false;
 
-    DoToggleGameObjectFlags(GO_WEST_LIBRARY_DOOR, GO_FLAG_NO_INTERACT, m_bDoNorthBeforeWest);
-    DoToggleGameObjectFlags(GO_WEST_LIBRARY_DOOR, GO_FLAG_LOCKED, !m_bDoNorthBeforeWest);
+    if (GameObject* pDoor = GetSingleGameObjectFromStorage(GO_WEST_LIBRARY_DOOR, true))
+    {
+        if (m_bDoNorthBeforeWest)
+        {
+            pDoor->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NO_INTERACT);
+            pDoor->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED);
+        }
+        else
+        {
+            pDoor->RemoveFlag(GAMEOBJECT_FLAGS, GO_FLAG_NO_INTERACT);
+            pDoor->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_LOCKED);
+        }
+    }
 }
 
 void instance_dire_maul::OnPlayerLeave(Player* pPlayer) {
@@ -84,6 +99,8 @@ void instance_dire_maul::OnCreatureCreate(Creature* pCreature)
     {
         // East
         case NPC_OLD_IRONBARK:
+            if (m_auiEncounter[TYPE_ZEVRIM] == DONE)
+                pCreature->UpdateEntry(NPC_IRONBARK_REDEEMED);
             break;
 
         // West
@@ -216,7 +233,7 @@ void instance_dire_maul::SetData(uint32 uiType, uint32 uiData)
             if (uiData == DONE)
             {
                 // Update Old Ironbark so he can open the conservatory door
-                if (Creature* pIronbark = GetSingleCreatureFromStorage(NPC_OLD_IRONBARK))
+                if (Creature* pIronbark = GetSingleCreatureFromStorage(NPC_OLD_IRONBARK, true))
                 {
                     DoScriptText(SAY_IRONBARK_REDEEM, pIronbark);
                     pIronbark->UpdateEntry(NPC_IRONBARK_REDEEMED);
@@ -261,12 +278,12 @@ void instance_dire_maul::SetData(uint32 uiType, uint32 uiData)
         case TYPE_IMMOLTHAR:
             if (uiData == DONE)
             {
-                if (Creature* pPrince = GetSingleCreatureFromStorage(NPC_PRINCE_TORTHELDRIN))
+                if (Creature* pPrince = GetSingleCreatureFromStorage(NPC_PRINCE_TORTHELDRIN, true))
                 {
                     DoScriptText(SAY_FREE_IMMOLTHAR, pPrince);
                     pPrince->SetFactionTemporary(FACTION_HOSTILE, TEMPFACTION_RESTORE_RESPAWN | TEMPFACTION_TOGGLE_IMMUNE_TO_PLAYER);
                     // Despawn Chest-Aura
-                    if (GameObject* pChestAura = GetSingleGameObjectFromStorage(GO_PRINCES_CHEST_AURA))
+                    if (GameObject* pChestAura = GetSingleGameObjectFromStorage(GO_PRINCES_CHEST_AURA, true))
                         pChestAura->Use(pPrince);
                 }
             }
@@ -292,26 +309,28 @@ void instance_dire_maul::SetData(uint32 uiType, uint32 uiData)
             m_auiEncounter[uiType] = uiData;
             if (uiData == FAIL)
             {
-                if (Creature* pRitual = GetSingleCreatureFromStorage(NPC_WARLOCK_DUMMY_INFERNAL))
+                if (Creature* pRitual = GetSingleCreatureFromStorage(NPC_WARLOCK_DUMMY_INFERNAL, true))
                     pRitual->ForcedDespawn();
 
                 for (auto portal : m_lDreadsteedPortalsGUIDs)
-                    instance->GetGameObject(portal)->SetLootState(GO_JUST_DEACTIVATED);
+                    if (GameObject* go = instance->GetGameObject(portal))
+                        go->SetLootState(GO_JUST_DEACTIVATED);
 
                 for (auto symbol : m_lRitualSymbolGUIDs)
-                    instance->GetGameObject(symbol)->SetLootState(GO_JUST_DEACTIVATED);
+                    if (GameObject* go = instance->GetGameObject(symbol))
+                        go->SetLootState(GO_JUST_DEACTIVATED);
 
                 std::vector<uint32> ids = { GO_BELL_OF_DETHMOORA , GO_DOOMSDAY_CANDLE , GO_WHEEL_OF_BLACK_MARCH };
                 for (uint32 id : ids)
                 {
-                    if (GameObject* pGo = GetSingleGameObjectFromStorage(id))
+                    if (GameObject* pGo = GetSingleGameObjectFromStorage(id, true))
                     {
                         pGo->SetLootState(GO_JUST_DEACTIVATED);
                         pGo->SetRespawnDelay(1);
                     }
                 }
 
-                if (GameObject *pGo = GetSingleGameObjectFromStorage(GO_WARLOCK_RITUAL_CIRCLE))
+                if (GameObject* pGo = GetSingleGameObjectFromStorage(GO_WARLOCK_RITUAL_CIRCLE, true))
                     pGo->SetLootState(GO_JUST_DEACTIVATED);
             }
             break;
@@ -321,7 +340,7 @@ void instance_dire_maul::SetData(uint32 uiType, uint32 uiData)
             if (uiData == DONE)
             {
                 // change faction to certian ogres
-                if (Creature* pOgre = GetSingleCreatureFromStorage(NPC_CAPTAIN_KROMCRUSH))
+                if (Creature* pOgre = GetSingleCreatureFromStorage(NPC_CAPTAIN_KROMCRUSH, true))
                 {
                     if (pOgre->IsAlive())
                     {
@@ -333,7 +352,7 @@ void instance_dire_maul::SetData(uint32 uiType, uint32 uiData)
                     }
                 }
 
-                if (Creature* pOgre = GetSingleCreatureFromStorage(NPC_CHO_RUSH_THE_OBSERVER))
+                if (Creature* pOgre = GetSingleCreatureFromStorage(NPC_CHO_RUSH_THE_OBSERVER, true))
                 {
                     // Chorush evades and yells on king death (if alive)
                     if (pOgre->IsAlive())

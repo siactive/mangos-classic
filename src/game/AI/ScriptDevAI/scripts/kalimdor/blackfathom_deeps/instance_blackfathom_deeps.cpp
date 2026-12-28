@@ -72,13 +72,14 @@ void instance_blackfathom_deeps::OnObjectCreate(GameObject* pGo)
 
 void instance_blackfathom_deeps::DoSpawnMobs(uint8 uiWaveIndex)
 {
-    Creature* pKelris = GetSingleCreatureFromStorage(NPC_KELRIS);
-    if (!pKelris)
+    Creature* pKelris = GetSingleCreatureFromStorage(NPC_KELRIS, true);
+    WorldObject* pSummoner = pKelris ? static_cast<WorldObject*>(pKelris) : static_cast<WorldObject*>(GetPlayerInMap());
+    if (!pSummoner)
         return;
 
-    float fX_resp, fY_resp, fZ_resp;
-
-    pKelris->GetRespawnCoord(fX_resp, fY_resp, fZ_resp);
+    float fX_resp = -818.8f, fY_resp = -155.6f, fZ_resp = -25.8f;
+    if (pKelris)
+        pKelris->GetRespawnCoord(fX_resp, fY_resp, fZ_resp);
 
     for (auto i : aWaveSummonInformation)
     {
@@ -100,7 +101,7 @@ void instance_blackfathom_deeps::DoSpawnMobs(uint8 uiWaveIndex)
                 if (i.m_aCountAndPos[j].m_uiCount > 1)
                     fPosY = fPosY - INTERACTION_DISTANCE / 2 + k * INTERACTION_DISTANCE / i.m_aCountAndPos[j].m_uiCount;
 
-                if (Creature* pSummoned = pKelris->SummonCreature(i.m_uiNpcEntry, fPosX, fPosY, fPosZ, fPosO, TEMPSPAWN_DEAD_DESPAWN, 0))
+                if (Creature* pSummoned = pSummoner->SummonCreature(i.m_uiNpcEntry, fPosX, fPosY, fPosZ, fPosO, TEMPSPAWN_DEAD_DESPAWN, 0))
                 {
                     pSummoned->GetMotionMaster()->MovePoint(0, fX_resp, fY_resp, fZ_resp);
                     m_lWaveMobsGuids[uiWaveIndex].push_back(pSummoned->GetObjectGuid());
@@ -119,11 +120,16 @@ void instance_blackfathom_deeps::SetData(uint32 uiType, uint32 uiData)
                 m_auiEncounter[0] = uiData;
             break;
         case TYPE_SHRINE:
+            if (m_auiEncounter[1] == DONE)
+                break;
             m_auiEncounter[1] = uiData;
             if (uiData == IN_PROGRESS)
             {
-                m_uiSpawnMobsTimer[m_uiWaveCounter] = 3000;
-                ++m_uiWaveCounter;
+                if (m_uiWaveCounter < MAX_FIRES)
+                {
+                    m_uiSpawnMobsTimer[m_uiWaveCounter] = 3000;
+                    ++m_uiWaveCounter;
+                }
             }
             else if (uiData == DONE)
                 DoUseDoorOrButton(GO_PORTAL_DOOR);
@@ -216,6 +222,13 @@ bool instance_blackfathom_deeps::IsWaveEventFinished() const
     // If not all fires are lighted return
     if (m_uiWaveCounter < MAX_FIRES)
         return false;
+
+    // Wait for any pending wave spawn timers before completing the event
+    for (uint8 i = 0; i < MAX_FIRES; ++i)
+    {
+        if (m_uiSpawnMobsTimer[i])
+            return false;
+    }
 
     // Check if all mobs are dead
     for (const auto& m_lWaveMobsGuid : m_lWaveMobsGuids)

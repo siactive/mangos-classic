@@ -64,7 +64,10 @@ void instance_razorfen_kraul::SetData(uint32 uiType, uint32 uiData)
     switch (uiType)
     {
         case TYPE_AGATHELOS:
-            --m_uiWardKeepersRemaining;
+            if (m_auiEncounter[0] == DONE)
+                return;
+            if (m_uiWardKeepersRemaining > 0)
+                --m_uiWardKeepersRemaining;
             if (!m_uiWardKeepersRemaining)
             {
                 m_auiEncounter[0] = uiData;
@@ -73,7 +76,7 @@ void instance_razorfen_kraul::SetData(uint32 uiType, uint32 uiData)
             break;
     }
 
-    if (uiData == DONE)
+    if (m_auiEncounter[0] == DONE)
     {
         OUT_SAVE_INST_DATA;
 

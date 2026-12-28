@@ -71,7 +71,7 @@ struct boss_herodAI : public ScriptedAI
         DoScriptText(SAY_AGGRO, m_creature);
     }
 
-    void SummonedCreature(Creature* pSummoned)
+    void JustSummoned(Creature* pSummoned) override
     {
         // make first Scarlet Trainee say text
         if (pSummoned->GetEntry() == NPC_SCARLET_TRAINEE && !m_bTraineeSay)

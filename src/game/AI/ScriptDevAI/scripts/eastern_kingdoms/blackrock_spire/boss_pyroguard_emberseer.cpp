@@ -42,6 +42,7 @@ enum
     SPELL_DESPAWN_EMBERSEER = 16078,                        // not sure what's the purpose of this
     SPELL_FREEZE_ANIM       = 16245,                        // not sure what's the purpose of this
     SPELL_FULL_STRENGHT     = 16047,
+    SPELL_EMBERSEER_GROWING = 16048,
     SPELL_GROWING           = 16049,                        // stacking aura
     SPELL_BONUS_DAMAGE      = 16534,                        // triggered on full grow
     SPELL_TRANSFORM         = 16052,
@@ -75,6 +76,9 @@ struct boss_pyroguard_emberseerAI : public ScriptedAI
         m_uiFlameBuffetTimer    = 3000;
         m_uiPyroBlastTimer      = 14000;
         m_uiGrowingStacks       = 0;
+
+        m_creature->RemoveAurasDueToSpell(SPELL_EMBERSEER_GROWING);
+        m_creature->RemoveAurasDueToSpell(SPELL_GROWING);
 
         m_creature->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_UNINTERACTIBLE);
         m_creature->SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PLAYER);

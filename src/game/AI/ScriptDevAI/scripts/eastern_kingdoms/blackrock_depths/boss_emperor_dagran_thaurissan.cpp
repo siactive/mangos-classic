@@ -217,12 +217,15 @@ struct boss_moira_bronzebeardAI : public ScriptedAI
         // Heal_Timer
         if (m_uiHealTimer < uiDiff)
         {
-            if (Creature* pEmperor = m_pInstance->GetSingleCreatureFromStorage(NPC_EMPEROR))
+            if (m_pInstance)
             {
-                if (pEmperor->IsAlive() && pEmperor->GetHealthPercent() != 100.0f)
+                if (Creature* pEmperor = m_pInstance->GetSingleCreatureFromStorage(NPC_EMPEROR))
                 {
-                    if (DoCastSpellIfCan(pEmperor, SPELL_HEAL) == CAST_OK)
-                        m_uiHealTimer = 10000;
+                    if (pEmperor->IsAlive() && pEmperor->GetHealthPercent() != 100.0f)
+                    {
+                        if (DoCastSpellIfCan(pEmperor, SPELL_HEAL) == CAST_OK)
+                            m_uiHealTimer = 10000;
+                    }
                 }
             }
         }

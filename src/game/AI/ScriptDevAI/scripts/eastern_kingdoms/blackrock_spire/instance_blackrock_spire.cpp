@@ -137,8 +137,11 @@ void instance_blackrock_spire::OnObjectCreate(GameObject* pGo)
         case GO_FATHER_FLAME:
         case GO_GYTH_ENTRY_DOOR:
         case GO_GYTH_COMBAT_DOOR:
+            break;
         case GO_DRAKKISATH_DOOR_1:
         case GO_DRAKKISATH_DOOR_2:
+            if (GetData(TYPE_DRAKKISATH) == DONE)
+                pGo->SetGoState(GO_STATE_ACTIVE);
             break;
         case GO_GYTH_EXIT_DOOR:
             if (GetData(TYPE_STADIUM) == DONE)
@@ -216,6 +219,9 @@ void instance_blackrock_spire::SetData(uint32 uiType, uint32 uiData)
             // Respawn all incarcerators and reset the runes on FAIL
             if (uiData == FAIL)
             {
+                if (Creature* pEmberseer = GetSingleCreatureFromStorage(NPC_PYROGUARD_EMBERSEER, true))
+                    pEmberseer->RemoveAurasDueToSpell(SPELL_EMBERSEER_GROWING);
+
                 for (GuidList::const_iterator itr = m_lIncarceratorGUIDList.begin(); itr != m_lIncarceratorGUIDList.end(); ++itr)
                 {
                     if (Creature* pIncarcerator = instance->GetCreature(*itr))
@@ -784,6 +790,7 @@ void instance_blackrock_spire::StartflamewreathEventIfCan()
     // Start summoning of mobs
     m_uiFlamewreathEventTimer = 1;
     m_uiFlamewreathWaveCount = 0;
+    SetData(TYPE_FLAMEWREATH, IN_PROGRESS);
 }
 
 InstanceData* GetInstanceData_instance_blackrock_spire(Map* pMap)

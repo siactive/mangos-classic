@@ -221,9 +221,15 @@ bool GOUse_go_eternal_flame(Player* /*pPlayer*/, GameObject* pGo)
     if (pInstance->GetData(TYPE_AVATAR) != IN_PROGRESS)
         return false;
 
-    // Set data to special when flame is used
+    Creature* pShade = pInstance->GetSingleCreatureFromStorage(NPC_SHADE_OF_HAKKAR, true);
+    if (!pShade)
+        return false;
+
+    // Set data to special when flame is used; only lock flame if Shade is not suppressed
+    bool bSuppressed = pShade->HasAura(SPELL_SUPPRESSION);
     pInstance->SetData(TYPE_AVATAR, SPECIAL);
-    pGo->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NO_INTERACT);
+    if (!bSuppressed)
+        pGo->SetFlag(GAMEOBJECT_FLAGS, GO_FLAG_NO_INTERACT);
 
     return true;
 }

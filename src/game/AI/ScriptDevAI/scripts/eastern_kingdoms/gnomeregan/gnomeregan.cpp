@@ -181,11 +181,14 @@ struct npc_blastmaster_emi_shortfuseAI : public npc_escortAI
             case NPC_CAVERNDEEP_BURROWER:
             case NPC_CAVERNDEEP_AMBUSHER:
             {
-                if (GameObject* pDoor = m_pInstance->GetSingleGameObjectFromStorage(m_uiPhase > 20 ? GO_CAVE_IN_NORTH : GO_CAVE_IN_SOUTH))
+                if (m_pInstance)
                 {
-                    float fX, fY, fZ;
-                    pDoor->GetNearPoint(pDoor, fX, fY, fZ, 0.0f, 2.0f, frand(0.0f, 2 * M_PI_F));
-                    pSummoned->GetMotionMaster()->MovePoint(1, fX, fY, fZ);
+                    if (GameObject* pDoor = m_pInstance->GetSingleGameObjectFromStorage(m_uiPhase > 20 ? GO_CAVE_IN_NORTH : GO_CAVE_IN_SOUTH))
+                    {
+                        float fX, fY, fZ;
+                        pDoor->GetNearPoint(pDoor, fX, fY, fZ, 0.0f, 2.0f, frand(0.0f, 2 * M_PI_F));
+                        pSummoned->GetMotionMaster()->MovePoint(1, fX, fY, fZ);
+                    }
                 }
                 break;
             }
