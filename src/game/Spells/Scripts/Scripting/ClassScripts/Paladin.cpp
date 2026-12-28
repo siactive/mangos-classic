@@ -77,15 +77,34 @@ struct JudgementOfWisdomIntermediate : public SpellScript
 
 struct spell_judgement : public SpellScript
 {
-    void OnEffectExecute(Spell* spell, SpellEffectIndex effIdx) const override
+    SpellCastResult OnCheckCast(Spell* spell, bool /*strict*/) const override
+    {
+        Unit* caster = spell->GetCaster();
+        if (!caster)
+            return SPELL_FAILED_BAD_IMPLICIT_TARGETS;
+
+        Unit::AuraList const& dummyAuras = caster->GetAurasByType(SPELL_AURA_DUMMY);
+        for (Aura const* aura : dummyAuras)
+        {
+            SpellEntry const* spellInfo = aura->GetSpellProto();
+            if (!spellInfo || !IsSealSpell(spellInfo) || aura->GetEffIndex() != EFFECT_INDEX_2)
+                continue;
+
+            if (spellInfo->CalculateSimpleValue(EFFECT_INDEX_2) > 1)
+                return SPELL_CAST_OK;
+        }
+
+        return SPELL_FAILED_CASTER_AURASTATE;
+    }
+
+    void OnEffectExecute(Spell* spell, SpellEffectIndex /*effIdx*/) const override
     {
         Unit* unitTarget = spell->GetUnitTarget();
         if (!unitTarget || !unitTarget->IsAlive())
             return;
 
         Unit* caster = spell->GetCaster();
-
-        if (!unitTarget || !unitTarget->IsAlive())
+        if (!caster)
             return;
 
         uint32 spellId2 = 0;
@@ -112,7 +131,8 @@ struct spell_judgement : public SpellScript
             break;
         }
 
-        caster->CastSpell(unitTarget, spellId2, TRIGGERED_IGNORE_GCD | TRIGGERED_IGNORE_CURRENT_CASTED_SPELL | TRIGGERED_IGNORE_HIT_CALCULATION);
+        if (spellId2)
+            caster->CastSpell(unitTarget, spellId2, TRIGGERED_IGNORE_GCD | TRIGGERED_IGNORE_CURRENT_CASTED_SPELL | TRIGGERED_IGNORE_HIT_CALCULATION);
     }
 };
 
