@@ -143,6 +143,17 @@ All new `mangosd.conf` settings default to **upstream-compatible behavior** (`0`
 
 ---
 
+## 4b. Tracks 1–5 Audit Remediation (`2d79779ba`, `local-custom`)
+
+Paired with `siactive/playerbots@eb9097cf`.
+
+- **WSG Dropped-Flag Getter Exposure (`src/game/BattleGround/BattleGroundWS.h`):** Made `GetDroppedFlagGuid(Team)` and `GetFlagState(Team)` public on `BattleGroundWS` so PlayerBots can detect and recover dropped Warsong Gulch flags (`BG_WS_FLAG_STATE_ON_GROUND`).
+- **Phase 1->2 `shouldUpdateBot` Propagation (`src/game/Maps/Map.cpp`):** Recorded Phase 1 `shouldUpdateBot` per bot in `s_phase1ShouldUpdate` and passed `(sPlayerbotAIConfig.disableBotOptimizations ? false : !shouldUpdateBot)` as `minimal` into `UpdateAIPreSense` during parallel continent sense without duplicating distance checks.
+- **ScriptDevAI `npc_garments_of_questsAI` Fix (`src/game/AI/ScriptDevAI/scripts/world/npcs_special.cpp`):** Cleared `m_bCanRun = false` and guarded `Start(true)` on `!HasEscortState(STATE_ESCORT_ESCORTING)` (plus early-return when already escorting), eliminating repeated `EscortAI attempt to Start while already escorting` `SD2Errors.log` spam.
+- **Defias Overseer Summon Path & Graveyard Fallbacks (`src/game/Entities/Object.cpp`, `sql/custom/r3_graveyard_and_deadmines_fixes.sql`):** Set `WAYPOINT_MOTION_TYPE` automatically in `WorldObject::SummonCreature` when `settings.pathId != 0 && settings.movegen == -1`, paired with idempotent `sql/custom/r3_graveyard_and_deadmines_fixes.sql` (`creature_template.entry = 634` `MovementType = 0` preserving `guid = 3600200`'s 26-point path and `dbscripts_on_go_template_use` `17155` `PathId = 1` while stopping `dbscripts_on_event 619` `waypoint path 0` errors, plus `game_graveyard_zone` Map 0/1 fallbacks and Zone `616` Mount Hyjal link `(511, 616, 0, 0)`).
+
+---
+
 ## 5. Quick-Start `mangosd.conf` Options
 
 All options below are documented in `src/mangosd/mangosd.conf.dist.in` with their upstream-compatible defaults.
