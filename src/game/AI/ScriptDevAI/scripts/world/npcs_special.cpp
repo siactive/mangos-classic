@@ -601,7 +601,7 @@ struct npc_garments_of_questsAI : public npc_escortAI
                 return;
 
             // nothing to be done now
-            if (m_bIsHealed && m_bCanRun)
+            if ((m_bIsHealed && m_bCanRun) || HasEscortState(STATE_ESCORT_ESCORTING))
                 return;
 
             if (pCaster->GetTypeId() == TYPEID_PLAYER)
@@ -721,7 +721,9 @@ struct npc_garments_of_questsAI : public npc_escortAI
                         case ENTRY_DG_KEL:  DoScriptText(SAY_DG_KEL_GOODBYE, m_creature, pPlayer);  break;
                     }
 
-                    Start(true);
+                    m_bCanRun = false;
+                    if (!HasEscortState(STATE_ESCORT_ESCORTING))
+                        Start(true);
                 }
                 else
                     EnterEvadeMode();                       // something went wrong

@@ -2089,6 +2089,8 @@ Creature* WorldObject::SummonCreature(TempSpawnSettings settings, Map* map)
     creature->GetMotionMaster()->SetDefaultPathId(settings.pathId);
     if (settings.movegen != -1)
         creature->SetDefaultMovementType(MovementGeneratorType(settings.movegen));
+    if (settings.pathId != 0 && settings.movegen == -1)
+        creature->SetDefaultMovementType(WAYPOINT_MOTION_TYPE);
 
     if (settings.spawner)
     {

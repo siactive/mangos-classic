@@ -965,6 +965,11 @@ void Map::Update(const uint32& t_diff)
     const bool useParallelSense = IsContinent() && sBotSensePool.IsRunning();
     if (useParallelSense)
     {
+        thread_local std::vector<std::pair<Player*, bool>> s_phase1ShouldUpdate;
+        s_phase1ShouldUpdate.clear();
+        if (s_phase1ShouldUpdate.capacity() < m_mapRefManager.getSize())
+            s_phase1ShouldUpdate.reserve(m_mapRefManager.getSize());
+
         // Phase 1 (Serial): update all players (movement, spells, combat, deaths, teleports)
         for (m_mapRefIter = m_mapRefManager.begin(); m_mapRefIter != m_mapRefManager.end(); ++m_mapRefIter)
         {
@@ -1041,6 +1046,9 @@ void Map::Update(const uint32& t_diff)
                     activePlayers++;
                 }
 
+                if (plr->GetPlayerbotAI())
+                    s_phase1ShouldUpdate.emplace_back(plr, shouldUpdateBot);
+
                 const MapProf::TimePoint pu0 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
                 plr->Update(t_diff);
                 const MapProf::TimePoint pu1 = mapProf ? MapProf::Clock::now() : MapProf::TimePoint{};
@@ -1058,6 +1066,9 @@ void Map::Update(const uint32& t_diff)
         {
             std::vector<BotSenseJob> jobs;
             jobs.reserve(m_mapRefManager.getSize());
+
+            size_t phase1Idx = 0;
+            const size_t phase1Count = s_phase1ShouldUpdate.size();
 
             for (m_mapRefIter = m_mapRefManager.begin(); m_mapRefIter != m_mapRefManager.end(); ++m_mapRefIter)
             {
@@ -1088,11 +1099,44 @@ void Map::Update(const uint32& t_diff)
 
                 if (PlayerbotAI* botAi = plr->GetPlayerbotAI())
                 {
+                    bool shouldUpdateBot = true;
+                    if (phase1Idx < phase1Count && s_phase1ShouldUpdate[phase1Idx].first == plr)
+                    {
+                        shouldUpdateBot = s_phase1ShouldUpdate[phase1Idx].second;
+                        ++phase1Idx;
+                    }
+                    else
+                    {
+                        bool found = false;
+                        for (size_t j = phase1Idx; j < phase1Count; ++j)
+                        {
+                            if (s_phase1ShouldUpdate[j].first == plr)
+                            {
+                                shouldUpdateBot = s_phase1ShouldUpdate[j].second;
+                                phase1Idx = j + 1;
+                                found = true;
+                                break;
+                            }
+                        }
+                        if (!found)
+                        {
+                            for (size_t j = 0; j < phase1Idx; ++j)
+                            {
+                                if (s_phase1ShouldUpdate[j].first == plr)
+                                {
+                                    shouldUpdateBot = s_phase1ShouldUpdate[j].second;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    const bool minimal = sPlayerbotAIConfig.disableBotOptimizations ? false : !shouldUpdateBot;
                     BotSenseJob job;
                     job.bot = plr;
                     job.ai = botAi;
                     job.elapsed = t_diff;
-                    if (botAi->UpdateAIPreSense(t_diff, false, job))
+                    if (botAi->UpdateAIPreSense(t_diff, minimal, job))
                     {
                         if (plr->IsInWorld() && plr->GetMap() == this && !plr->IsBeingTeleported())
                         {
@@ -1105,6 +1149,8 @@ void Map::Update(const uint32& t_diff)
                     }
                 }
             }
+
+            s_phase1ShouldUpdate.clear();
 
             // Pack jobs into work units colocating each non-zero Group::GetId() on a single thread;
             // schedule multi-bot groups first and solo bots after to minimize straggler tail.
