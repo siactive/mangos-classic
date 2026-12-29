@@ -154,6 +154,23 @@ Paired with `siactive/playerbots@eb9097cf`.
 
 ---
 
+## 4c. Part 6 Classic Raid Mechanics — ScriptDevAI, DB & Portal Access Fixes (`944b371f3`, `local-custom`)
+
+Paired with `siactive/playerbots@bbc894d9`.
+
+- **Zul'Gurub Mar'li Spell Lists (`src/game/AI/ScriptDevAI/scripts/eastern_kingdoms/zulgurub/boss_marli.cpp`):** Fixed `SPELL_LIST_PHASE_1 = 1451001` and `SPELL_LIST_PHASE_2 = 1451002` (was Venoxis's `1450701`/`1450702`).
+- **AQ20 Rajaxx Wave Despawn & Ossirian Wipe Reset (`src/game/AI/ScriptDevAI/scripts/kalimdor/ruins_of_ahnqiraj/ruins_of_ahnqiraj.cpp`):** Fixed `if (type == FAIL)` → `if (data == FAIL)` in `SetData(TYPE_OSSIRIAN, ...)` so extra `GO_OSSIRIAN_CRYSTAL` spawns clean up on wipe, and advanced `m_armyDelayTimer = 2000` in `OnCreatureGroupDespawn` for Waves 1–6 (`AQ20_QEEZ`..`AQ20_PAKKON`) alongside Wave 7 (`AQ20_ZERRAN`).
+- **AQ40 Twin Emperors Gate & Eye Tentacle Mind Flay (`src/game/AI/ScriptDevAI/scripts/kalimdor/temple_of_ahnqiraj/temple_of_ahnqiraj.cpp`, `sql/custom/raid_mechanics_fixes.sql`):** Enforced explicit `GO_STATE_READY` / `GO_STATE_ACTIVE` on `GO_TWINS_ENTER_DOOR` (`180634`) across `OnObjectCreate` and `SetData` (`TYPE_HUHURAN`/`TYPE_TWINS`), paired with idempotent `sql/custom/raid_mechanics_fixes.sql` (`gameobject_template` `180634` `data0 = 0`, and `creature_spell_list` `1572600` `Position = 0` `SpellId = 26143` *Mind Flay* for `15726` *Eye Tentacle*).
+- **Naxxramas Thaddius Completion & Add Fake-Death (`src/game/AI/ScriptDevAI/scripts/eastern_kingdoms/naxxramas/boss_thaddius.cpp`):** Fixed `boss_thaddiusAI::JustDied` calling `BossAI::Aggro(killer)` → `BossAI::JustDied(killer)` (unlocking `GO 181121`, `GO 181576`, and Frostwyrm `AT 4156`), and overrode `boss_thaddiusAddsAI::JustDied` (`CombatAI::JustDied`) + `boss_stalaggAI`/`boss_feugenAI` death broadcasts so Phase 1 add fake-deaths do not falsely set `TYPE_THADDIUS = DONE`.
+- **Naxxramas Four Horsemen Zeliek & Shield Walls (`src/game/AI/ScriptDevAI/scripts/eastern_kingdoms/naxxramas/boss_four_horsemen.cpp`):** Swapped `ZELIEK_ENRAGE` and `ZELIEK_SPECIAL` switch bodies back to their proper actions, and guarded all 4 Horsemen's `*_SHIELD_WALL_50` / `*_SHIELD_WALL_20` actions on `GetHealthPercent() <= 50.0f` / `<= 20.0f`.
+- **Naxxramas Sapphiron Icebolt Reset (`src/game/AI/ScriptDevAI/scripts/eastern_kingdoms/naxxramas/boss_sapphiron.cpp`):** Reset `m_iceboltCount = 0` in `HandleGroundPhase()` and when entering `PHASE_LIFT_OFF` so subsequent air phases cast all 5 Icebolts.
+- **Naxxramas Kel'Thuzad P2 Guardians & BroadcastTexts (`src/game/AI/ScriptDevAI/scripts/eastern_kingdoms/naxxramas/boss_kelthuzad.cpp`):** Enabled `KELTHUZAD_PHASE_GUARDIANS` in `StartPhase2()` (`< 40%` HP `16441` spawns) and switched `DoScriptText` → `DoBroadcastText` for positive BroadcastText IDs (`SAY_CHAIN1`/`2`, `SAY_FROST_BLAST`, `SAY_SPECIAL1_MANA_DET`, `SAY_ANSWER_REQUEST`, `SAY_REQUEST_AID`).
+- **Naxxramas Noth Balcony Phases 2 & 3 (`src/game/AI/ScriptDevAI/scripts/eastern_kingdoms/naxxramas/boss_noth.cpp`):** Fixed `NOTH_PHASE_GROUND` to call `ResetCombatAction(NOTH_PHASE_BALCONY, ...)` / `DisableCombatAction(NOTH_PHASE_BALCONY)` instead of `NOTH_PHASE_GROUND` timers so Balcony Phases 2 & 3 trigger.
+- **Naxxramas Gothik Gate Reopen & Side Check (`src/game/AI/ScriptDevAI/scripts/eastern_kingdoms/naxxramas/naxxramas.cpp`, `boss_gothik.cpp`):** Saved `prevState` before overwriting `m_auiEncounter[TYPE_GOTHIK]` so `GO_MILI_GOTH_COMBAT_GATE` reopens on wipe/early kill, and fixed `CheckGothikSide` `return;` → `continue;` on `!player->IsAlive()`.
+- **Autonomous Bot BWL `Orb of Command` Gossip Bypass (`src/game/Entities/Player.cpp`):** In `Player::PrepareGossipMenu` under `#ifdef ENABLE_PLAYERBOTS`, allowed `!isRealPlayer()` autonomous bots to see `GO 179879` (*Orb of Command*) `conditionId == 249` when `sPlayerbotAIConfig.classicRaidMechanics && World::IsMapUnlockedByContentPhase(469)` while keeping quest `7761` strictly enforced for real players.
+
+---
+
 ## 5. Quick-Start `mangosd.conf` Options
 
 All options below are documented in `src/mangosd/mangosd.conf.dist.in` with their upstream-compatible defaults.
