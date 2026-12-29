@@ -1,21 +1,29 @@
 # CMaNGOS Classic — High-Population Living World Fork (`siactive/mangos-classic`)
 [![Windows](../../actions/workflows/windows.yml/badge.svg)](../../actions/workflows/windows.yml) [![Ubuntu](../../actions/workflows/ubuntu.yml/badge.svg)](../../actions/workflows/ubuntu.yml) [![MacOS](../../actions/workflows/macos.yml/badge.svg)](../../actions/workflows/macos.yml)
 
-> **Paired fork of [`cmangos/mangos-classic`](https://github.com/cmangos/mangos-classic)** engineered to run with **[`siactive/playerbots`](https://github.com/siactive/playerbots)** (`local-custom` branch) for **2,000–2,300+ concurrent Vanilla 1.12.1 PlayerBots**. All new `mangosd.conf` options default to upstream-compatible behavior unless enabled. See **[CUSTOM_CHANGES.md](CUSTOM_CHANGES.md)** for full architecture, soak benchmarks, commit log, and config tables.
+> **A Vanilla 1.12.1 server core tuned for a bustling, living Azeroth.** This fork of [`cmangos/mangos-classic`](https://github.com/cmangos/mangos-classic) pairs with **[`siactive/playerbots`](https://github.com/siactive/playerbots)** (`local-custom` branch) to run **2,000–2,300+ active bots** smoothly alongside real players—without sacrificing the classic 2005 feel. Every new `mangosd.conf` option defaults to stock upstream behavior until you turn it on. See **[CUSTOM_CHANGES.md](CUSTOM_CHANGES.md)** for the full plain-English feature guide, soak benchmarks, configuration tables, and expandable commit log.
 
-## Fork Highlights
+## What Makes This Fork Different
 
-- **High-Pop Multithreading (Phase 1+2 + Option 1B):** Thread-safe preloaded `MoveMap` / TLS `dtNavMeshQuery`, `VMap` / `DynamicTree`, atomic `GridMap`, and a 4-phase continent `Map::Update` barrier (`PreSense` → parallel `BotSenseTaskPool` → serial `Apply/Execute`) with read-only sense write-trap guards.
-- **Epic 2005 Alterac Valley (`BattleGround.AV.ClassicMode` `1` / `2`):** Full Vanilla War-Machine and Patch 1.5 mode — Ivus & Lokholar summoning/marches, Wing Commanders & Air Strikes, Cavalry Charges, Ground Assaults, Korrak the Bloodrager, Landmines, Shredders, Syndicate, Racial Trophies, configurable NPC strength/capture timers, and Map 30 profiling.
-- **Living World & Progression Systems:** 4-phase Raid & PvP Vendor Content Phasing (`ContentPhase`), dynamic population-scaled overworld creature & Herbalism/Mining respawn (`DynamicRespawn.*`), multi-tap mineral vein skill-ups, optional free talent respecs (`NoResetTalentsCost`), remote bot combat ticks, and World PvP guard/civilian defense hooks.
-- **Autonomous Dungeon Runtime & Core Stability:** Playerless dungeon map AI updates, 1-way off-mesh dungeon drop links (Wailing Caverns / Maraudon), bot 5/hr instance-cap exemption, autonomous bot escort/follower auto-completion (leaving NPCs intact for real players), and hardened Taxi/Flightmaster, Mail (`has_items`), Guild Petition, LFG Queue, and GameObject `SetFakeCaster` spell-lifetime fixes.
+- **Built for 2,000+ Concurrent Bots:** Multithreaded navigation, preloaded navmeshes, and parallel bot AI thinking keep a packed Vanilla realm responsive (~15–55 ms server ticks) instead of bogging down under lag spikes.
+- **True 2005 Alterac Valley (`BattleGround.AV.ClassicMode` `1` / `2`):** Bring back multi-hour War-Machine and Patch 1.5 Alterac Valley battles—complete with Ivus & Lokholar summons and marches, Wing Commanders & Air Strikes, Cavalry Charges, Infantry Ground Assaults, Korrak the Bloodrager at Snowfall, Landmines, Shredders, Syndicate Ryson's Eye, Racial Trophies, anti-exploit boss-room leashing, and live Match 30 profiling.
+- **A Living World With Fair Progression:**
+  - **4-Phase Content Unlocks (`ContentPhase`):** Step naturally from Phase 1 (Molten Core / Onyxia / Dire Maul and original Patch 1.4 PvP blues) through Phase 4 (Naxxramas and the Patch 1.11 PvP revamp).
+  - **Population-Scaled Respawns:** Overworld mobs, herbs, and mineral veins speed up automatically when zones get busy—while protecting rares, world bosses, guards, and Black Lotus timers.
+  - **Fair Classic Honor Ranking:** Fixes 6 stock Honor bugs (including the New Year calendar rollover and inactive-player decay) and lets you scale/cap 24/7 bot Honor so real players can actually rank up.
+  - **Player-Friendly QoL:** Adds `.instance reset` and `.instance status` (with a configurable hourly cap), optional free talent respecs, multi-tap mining skill-ups, World PvP guard/town-defense alerts, and automatic bot escort quest completion so bots never drag away or break escort NPCs you need.
+- **Bug-Free Classic Dungeons & Raids:** Fixes dozens of crashes, soft-locks, missing spawns, and broken boss phases across **13 five-man dungeons** plus **Zul'Gurub, BWL, AQ20, AQ40, and Naxxramas**.
+- **Rock-Solid Core Stability:** Upgrades the bundled Windows MySQL client to `8.4.13.1 LTS` (closing a 348 MB prepared-statement memory leak), fixes logout/group-invite and charmed-AI use-after-free crashes, hardens GameObject trap casts, fixes flight-path and local-chat bugs, cleans up orphaned mail/loot records, and locks Guild/Group maps for safe multithreading.
 
 ## Paired Build & Custom SQL Quick Start
 
-- **Paired PlayerBots fetch:** With `-DBUILD_PLAYERBOTS=ON`, `src/CMakeLists.txt` automatically fetches `https://github.com/siactive/playerbots.git` (`local-custom`). For offline/pinned local builds, see the `FETCHCONTENT_*` flags in [CUSTOM_CHANGES.md](CUSTOM_CHANGES.md).
+- **Automatic PlayerBots pairing:** Building with `-DBUILD_PLAYERBOTS=ON` automatically fetches `https://github.com/siactive/playerbots.git` (`local-custom`). For offline or pinned local checkouts, use the `FETCHCONTENT_*` flags shown in [CUSTOM_CHANGES.md](CUSTOM_CHANGES.md).
 - **Optional custom world SQL (`classicmangos`, in `sql/custom/`):**
-  - `pvp_content_phase_vendors.sql` — PvP vendor phase gating (for `ContentPhase < 4`)
-  - `av_phase0_foundations.sql` → `av_phase2_elementals.sql` → `av_phase3_warmachine.sql` → `av_phase4_patch15.sql` → `av_phase5_polish.sql` — Epic 2005 Alterac Valley world data (apply in order)
+  - `pvp_content_phase_vendors.sql` — Restores original Patch 1.4 Rank 7–10 PvP vendor gear for `ContentPhase` gating (phases 1–3).
+  - `av_phase0_foundations.sql` → `av_phase2_elementals.sql` → `av_phase3_warmachine.sql` → `av_phase4_patch15.sql` → `av_phase5_polish.sql` — World data for Epic 2005 Alterac Valley (apply in order).
+  - `wc_travelnodes_offmesh_links.sql` — Navmesh-verified Wailing Caverns jump/drop travel links for bots.
+  - `r3_graveyard_and_deadmines_fixes.sql` — Continent graveyard fallbacks, Mount Hyjal graveyard link, and Deadmines Defias Overseer patrol fix.
+  - `raid_mechanics_fixes.sql` — Starts AQ40's Twin Emperors gate closed until Huhuran falls and gives Eye Tentacles Mind Flay instead of Hamstring.
 
 ---
 

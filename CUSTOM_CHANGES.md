@@ -1,12 +1,14 @@
 # Custom Changes (`siactive/mangos-classic`)
 
-Based on [`cmangos/mangos-classic`](https://github.com/cmangos/mangos-classic) (`02156d7`), built to run **paired** with [`siactive/playerbots`](https://github.com/siactive/playerbots) (`local-custom` branch) for high-population Vanilla 1.12.1 + PlayerBots servers (1,500–2,000+ concurrent bots).
+This fork of [`cmangos/mangos-classic`](https://github.com/cmangos/mangos-classic) (based on `02156d7`) is designed to run **paired** with [`siactive/playerbots`](https://github.com/siactive/playerbots) (`local-custom` branch) to power a smooth, authentic Vanilla 1.12.1 realm with **2,000–2,300+ active bots**.
+
+All new `mangosd.conf` settings default to **stock upstream behavior** until you turn them on.
 
 ## Paired Build Instructions
 
-`src/CMakeLists.txt` is configured to fetch `https://github.com/siactive/playerbots.git` (`local-custom`) automatically when `-DBUILD_PLAYERBOTS=ON` is set.
+When `-DBUILD_PLAYERBOTS=ON` is set, `src/CMakeLists.txt` automatically fetches `https://github.com/siactive/playerbots.git` (`local-custom`).
 
-If you clone both repositories locally and want offline/pinned builds (so CMake does not touch your local `PlayerBots` checkout), pass:
+If you clone both repositories locally and want offline or pinned builds (so CMake does not modify your local `PlayerBots` checkout), pass:
 
 ```powershell
 -DFETCHCONTENT_FULLY_DISCONNECTED=ON `
@@ -14,22 +16,15 @@ If you clone both repositories locally and want offline/pinned builds (so CMake 
 -DFETCHCONTENT_SOURCE_DIR_PLAYERBOTS="<path-to-playerbots>"
 ```
 
-All new `mangosd.conf` settings default to **upstream-compatible behavior** (`0` / off, or Phase 4) unless explicitly enabled in your server config.
-
 ---
 
-## 1. Multithreading & Concurrency (Phase 1+2 + Option 1B)
+## 1. Smooth Performance at 2,000+ Bots
 
-- **Thread-Safe Navigation & Geometry:**
-  - `MoveMap` / `PathFinder`: read-only preloaded navmeshes (`mmap.preload = 1`) and thread-local (`thread_local`) `dtNavMeshQuery` handling without cross-thread use-after-free on teardown.
-  - `VMap` / `DynamicTree` / `MapTree`: shared read/lookup thread safety.
-  - `GridMap`: atomic lazy height/area/liquid cache reads safe across concurrent worker threads.
-  - `ObjectAccessor` / `ObjectMgr`: hardened concurrent read/lookup locking.
-- **Map Workers & Read-Only Bot Sense/Think Barrier (Option 1B):**
-  - `src/game/Maps/BotSenseState.h` (`ReadOnlySenseScope` tripwire) + 4-phase continent barrier in `Map::Update`:
-    1. **Stage 0 (Serial PreSense):** updates bot state/timers safely on the map thread.
-    2. **Stage A (Parallel Sense/Think):** dispatches ready continent bots to `BotSenseTaskPool` worker threads under `m_readOnlySenseActive` + `Player`/`Spell`/`Database` write-trap guards.
-    3. **Stage B (Serial Apply/Execute):** applies planned triggers/actions safely on the map thread, falling back seamlessly for any deferred cross-bot state changes.
+Stock CMaNGOS runs bot AI and pathfinding on the same thread that drives the game world, which causes big lag spikes once hundreds of bots roam Eastern Kingdoms and Kalimdor. This fork keeps a packed realm feeling silky smooth:
+
+- **Thread-safe navigation and terrain lookups:** Navmeshes preload once into read-only memory (`mmap.preload = 1`), pathfinders use per-thread query state, and height/area/liquid map lookups are safe across worker threads.
+- **Parallel bot thinking (4-phase continent update):** Continent maps run a safe barrier each tick—updating timers first, letting **worker threads** think for bots in parallel (with read-only tripwires preventing unsafe writes), and then applying the chosen actions on the map thread.
+- **Low-overhead background handling:** The server skips sending client visibility packets to bots, skips visibility scans on empty maps, cuts unnecessary broadcast fan-out, and cleanly stops background workers (including `AhBot` and hidden Windows consoles) during shutdown.
 
 ### Verified Soak Benchmarks (i7-13700K, Windows Release x64)
 
@@ -41,67 +36,127 @@ All new `mangosd.conf` settings default to **upstream-compatible behavior** (`0`
 
 ---
 
-## 2. Gameplay & World Features
+## 2. Living World, Progression & Quality of Life
 
-- **Raid & PvP Content Phasing (`ContentPhase`):** Gates raids and Honor/BG vendor rewards cleanly across 4 phases (`1` = MC/Ony/DM + original Patch 1.4 `16xxx` R7–10 blue sets, `2` = +BWL/ZG + R12–13 epics / original R14 weapons / WSG Epic Bracers, `3` = +AQ20/40 + AV *Don Rodrigo's Band*, `4` = +Naxx + Patch 1.11 R7–10 revamp / `234xx` R14 caster & fast-OH weapons / WSG Epic Leggings); supports live `.reload config` (paired with `sql/custom/pvp_content_phase_vendors.sql`).
-- **Free Talent Respecs (`NoResetTalentsCost`):** Optional zero-cost player and pet talent resets.
-- **Dynamic Overworld Creature & Resource Respawn Scaling:**
-  - Scales normal/elite creature respawn and corpse cleanup by nearby player+bot density (`DynamicRespawn.*`, `Rate.Creature.Respawn`), excluding rares, world bosses, instances, and guards.
-  - Scales Herbalism/Mining node respawns by zone population (`DynamicRespawn.Resource*`, `Rate.Resource.Respawn`), strictly excluding quest/treasure chests and protecting long-timer rare herbs (e.g. Black Lotus `>= 1800s`).
-  - `Map::CollectPendingBotRespawns` lightweight sweep so non-`DYNGUID` mobs/objects respawn cleanly in bot-occupied zones even without real players nearby.
-- **Remote Bot Combat Updates (`BotRemoteCombatUpdateInterval`):** Keeps creatures fighting/evading bots and bot pets/totems updating at configurable intervals outside real-player range.
-- **World PvP Guard/Civilian Defense Hook:** `Creature::SendZoneUnderAttackMessage` fires on both `CreatureAI::EnterCombat` (guard/civilian aggro) and `guardAI::JustDied` (guard death), queueing under-attack alerts thread-safely into `PlayerBots` town defense.
-- **Multi-Tap Mineral Vein Skill-Ups:** `Spell::EffectOpenLock` grants gather skill-ups on refilled multi-tap `GAMEOBJECT_TYPE_CHEST` veins (`GetUseCount() > 0 && GetLootState() == GO_READY`) once per player until respawn (`IsInSkillupList`), and `Spell::SendLoot` transitions refilled `GO_READY` chest loot back to `GO_ACTIVATED` on open.
-- **Taxi Flight Local Chat Channels, World Threading & Flight Hardening:** `UpdateLocalChannels` dispatches updates safely onto the World thread via `sWorld.GetMessager()`, skips city-only channels, snapshots/restores `General`/`LocalDefense`/`Trade - City` across taxi flights cleanly, and re-sends `MakeYouJoined` in `Channel::Join` / `Player::RestoreTaxiLocalChannels` for built-in (`IsConstant()`) channels so 1.12.1 clients never stay desynced after landing or manual `/join`. `Player::ActivateTaxiPathTo` / `OnTaxiFlightUpdate` / `OnTaxiFlightSplineUpdate`, `Taxi::Tracker`, and `TaxiMovementGenerator::Resume` also fix fast segment-0 route-start skips, zero non-commercial/optional `freeFlight` costs cleanly (default `false`, real players unchanged), reject cross-map/instanceable/out-of-BG and opposite-faction Neutral FM destinations, and clean up failed cross-map transfers without stranding `TRACKER_TRANSFER`.
-- **Autonomous Bot Escort/Follower Auto-Complete (`ENABLE_PLAYERBOTS`):** When an autonomous bot (no real player master and no real player in its group) accepts an `npc_escortAI` or `FollowerAI` quest (via `OnQuestAccept` or DB `SCRIPT_COMMAND_SEND_AI_EVENT`), `npc_escortAI::Start` / `FollowerAI::StartFollow` auto-complete the quest for the bot (and nearby bot groupmates) while `BotEscortCreatureStateGuard` restores any pre/post-Start faction, flag, and stand-state mutations so escort NPCs are never moved, despawned, or killed away from real players. Real players, master-owned altbots, bots grouped with real players, and non-quest dungeon escorts (`quest == nullptr`) still run normally.
-- **Playerless Dungeon Bot Runtime & One-Way Off-Mesh Drops:** `Map::Update` keeps full bot AI and nearby cells updating in `IsDungeon()` maps even without real players; `TerrainBuilder::loadOffMeshConnections` supports optional 1-way `dir` (`0`/`1`) with Wailing Caverns (`43`) and Maraudon (`349`) drops in `contrib/extractor_scripts/offmesh.txt`.
-- **Bot 5/hr Instance Cap Exemption:** Under `#ifdef ENABLE_PLAYERBOTS`, `PlayerbotAI` bots are exempted from shared `account_instances_entered` tracking while preserving the 5/hr limit for real player accounts.
-- **Smart Instance Reset, Portal-Aware Exits & Configurable Hourly Cap (`04b5957ac`):**
-  - Added live-reloadable `Instance.MaxPerHour` (`World.{h,cpp}`, `mangosd.conf.dist.in`, upstream default `5`, `0` = unlimited) with expired-timer pruning in `Player::CanEnterNewInstance()` and `Player::GetEnteredInstancesCount()`.
-  - Added `ObjectMgr::GetNearestPairedExitTrigger()` / `GetBestDungeonExitTrigger()` using `AreaTrigger.dbc` `<= 30y` continent entrance-exit pairing (excluding one-way fall-out and internal/raid triggers; skipping Gnomeregan Workshop `AT 525` without key `6893` and preferring Uldaman `AT 288`).
-  - Stored remembered entry portal (`SetLastDungeonExit` / `GetLastDungeonExit`) in `Player::TeleportTo()` when entering a non-raid dungeon from a continent, and fixed `Player::ResetInstances()` to respect `DungeonMap::Reset()`'s `isEmpty` return instead of unbinding solo players while still inside.
-  - Lowered parent `instance` command in `Chat.cpp` to `SEC_PLAYER` (keeping `listbinds`/`unbind`/`stats`/`savedata` at `SEC_ADMINISTRATOR`) and added `.instance reset` / `.instance status` in `Level3.cpp` with all-or-nothing pre-flight checks (combat, flight path, zoning, BG/raid, dead-inside, encounter in progress, offline member in dungeon, leader check) and synchronous World-thread party evacuation before calling `ResetInstances(INSTANCE_RESET_ALL)`.
-- **Epic 2005 Alterac Valley — Promoted to production `local-custom` (2026-12-19, fast-forward `ed5845a7a` → `fe5a60f13`):** Applied `sql/custom/av_phase0_foundations.sql`, `av_phase2_elementals.sql`, `av_phase3_warmachine.sql`, `av_phase4_patch15.sql`, `av_phase5_polish.sql` (in that order; world DB only) and enabled `BattleGround.AV.ClassicMode = 2` (`EnableReinforcements = -1`, `QuotaScalePercent = 100`, `SwellOfSoulsMode = 1`, all other AV keys inherit). Paired with `siactive/playerbots` `24588854`.
-- **Epic 2005 Alterac Valley — Phase 0 + Phase 1 Core Foundations (`av-epic`, `8112e971a`):**
-  - **Live-Reloadable Config Architecture (`World.{h,cpp}`, `mangosd.conf.dist.in`):** Added 13 live-reloadable `BattleGround.AV.*` config options (`ClassicMode`, `EnableReinforcements`, `CaptureTimerSeconds`, `EnableWarMachine`, `EnableKorrak`, `EnableLandmines`, `EnableShredders`, `EnableSyndicate`, `EnableRacialTrophies`, `NpcStrengthMultiplier`, `QuotaScalePercent`, `SwellOfSoulsMode`, `MinMatchTimeBeforeRushSec`) with upstream-compatible C++ defaults (`ClassicMode = 0`) and per-instance snapshotting in `BattleGroundAV::Reset()` so `.reload config` applies cleanly to the next AV match without mutating active instances.
-  - **Quest Turn-In Pipeline & `HandleQuestComplete` Fixes (`BattleGround.h`, `Player.cpp`, `BattleGroundAV.{h,cpp}`):** Wired `Player::RewardQuest` → `BattleGround::HandleQuestComplete`; fixed skipped Frostwolf Relief Hut (`i <= BG_AV_NODES_FROSTWOLF_HUT`), Ichman/Mulverick slot `[3]` check, and Mine Supplies `28` home OR `7` enemy threshold; added latched quota-scaled crossings (`ScaledQuota()`), updated `PopulateNode()` to use scaled Armor Scrap tiers and despawn the exact active `prevOwner` defender event, and updated war-machine state snapshots on quota crossing with diagnostic `outDetail`/`outBasic` logging.
-  - **PvP Script Conditions & Mine Crate Ownership Gating (`BattleGroundAV.{h,cpp}`, `GameObject.cpp`, `SpellEffects.cpp`, `Conditions.cpp`):** Implemented `BattleGroundAV::IsConditionFulfilled` with `AVScriptCondition` (`1, 2, 10..15, 20..22`), made `CanPlayerDoMineQuest(uint32, Team) const` public, and guarded AV mine supply chests (`178784`/`178785`) in both `GameObject::CanUseNow` and `Spell::SendLoot` so non-owners cannot open or despawn crates. Fixed `Conditions.cpp` so `CONDITION_PVP_SCRIPT` (`38`) passes `ConditionEntry::IsValid()` with `CONDITION_REQ_TARGET_PLAYER`, and fixed swapped `ConditionTargetsInternal` indices `5`/`6` (`CONDITION_REPUTATION_RANK_MIN` → `TARGET_PLAYER`, `CONDITION_TEAM` → `TARGET_PLAYER_OR_CORPSE`) so swapped `CONDITION_TEAM` works on released `Corpse*`.
-  - **Mode 2 Pacing, Periodic Buffs, Officer Kills & NPC Scaling (`BattleGroundAV.{h,cpp}`):** Added reinforcement toggle (Mode 2 hides score UI, no-ops `UpdateScore`, and skips mine ticket ticks), configurable capture timers (`300s` in Mode 2, `240s` in Mode 0/1, keeping Snowfall first cap `>= m_cfgCapTimeMs`), periodic Captain (`23693` Balinda / `22751` Galvangar) + General's Warcry (`28418..28420`) buffs (`180s` after doors open, then every `120s`), 20 Lieutenant/Commander kill rewards (`1× BHU` honor + `12/18` holiday rep + `lieutnantCount`), and `NpcStrengthMultiplier` (`1.35×` in Mode 2) HP & weapon-damage scaling in `HandleCreatureCreate` for Tower Bowmen, LTs/Cmdrs, Marshals/Warmasters, Captains, and Generals.
-  - **Read-Only `SenseThreads`-Safe Query API (`BattleGroundAV.{h,cpp}`):** Exposed `AVElementalState`, `AVWingCmdrState`, `AVCavalryState`, `AVAssaultState`, and 17 `const` POD/`ObjectGuid` getters (`IsEpicAvMode`, `GetTeamQuestProgress`, `GetTeamQuestQuota`, `GetArmorScrapTier`, `GetElementalState/SummonerGuid/AltarGuid/BossGuid`, `GetWingCommanderState/Guid`, `GetActiveBeaconGuid`, `GetCavalryState`, `GetGroundAssaultState`, `GetMineOwner`, `GetKorrakGuid`, `GetNodeOwner`, `GetNodeState`) updated on Map `Update()` for lock-free parallel PlayerBots reads.
-  - **Idempotent World DB Foundations (`sql/custom/av_phase0_foundations.sql`):** Allocated uint16-safe `conditions` `60001..60005` (`reference_loot_template` Blood `17306` & Storm Crystal `17423` fixed to `+80%` with swapped `CONDITION_TEAM`; `gameobject_loot_template` `15760`/`15804` mine crates flipped to `+100%` with `CONDITION_PVP_SCRIPT`; 8 corrupted racial trophies safely silenced until Phase 4), fixed 126 AV `creature_loot_template` `17306` rows to `+80%` (faction-gated alongside 129 `17423` rows), set `UNIT_NPC_FLAG_GOSSIP` (`NpcFlags |= 1`) on 8 AV NPCs, and fixed Warmaster Garrick (`13449`, Faction `1214`) with a Map 30 spawn at `guid 3003028`.
-- **Epic 2005 Alterac Valley — Phase 2 Ivus & Lokholar State Machine, ScriptDevAI & SQL (`av-epic`, `450839d78`):**
-  - **8-State Deadlock-Proof Elemental Machine (`BattleGroundAV.{h,cpp}`):** Implemented `ELEM_COLLECTING -> ELEM_ESCORT_READY` (90s auto-start or gossip launch) `-> ELEM_ESCORTING` (summoner + 3 acolytes, 20m timeout) `-> ELEM_RITUAL_READY` (spawns `178670` Circle of Calling at `(-206.645, -264.661, 6.668)` / `178465` Altar of Summoning at `(-360.257, -299.908, 9.757)` with `dbGuid = 0`, 15m timeout) `-> ELEM_SUMMONED_STAGING` (`max(120s, 600s * QuotaScalePercent / 100)`, `1× BHU` honor + `50` faction rep reward, safe spawn visuals `21649` / `15876` without duplicate-spawning `21287`) `-> ELEM_MARCHING -> ELEM_FINISHED`, plus `ELEM_ESCORT_RESET` (`180s` recovery respawning summoner + acolytes at home base while preserving `200/200` turn-ins) and `[EpicAV]` transition telemetry.
-  - **Read-Only `SenseThreads`-Safe Position Getters (`BattleGroundAV.{h,cpp}`):** Added `GetElementalRitualPos`, `GetElementalSummonerPos`, and `GetElementalBossPos` backed by 500ms Map `Update()` POD snapshots (keeping all 17 Phase 1 getters untouched).
-  - **ScriptDevAI (`src/game/AI/ScriptDevAI/scripts/battlegrounds/battleground_av.cpp`, `ScriptLoader.cpp`):** Added `'npc_av_elemental_summoner'` (`13442` Renferal / `13236` Thurloga: gossip launch option `0` / `GOSSIP_SENDER_MAIN` / `GOSSIP_ACTION_INFO_DEF + 1`, verified road escort waypoints, non-resetting evade, `35y` combat anchor leash, ritual channel, and `4.5s`/`9.0s` OOC stuck-progress recovery), `'boss_av_elemental_lord'` (`13419` Ivus / `13256` Lokholar: staging patrol, full road assault march, enemy fortress courtyard patrol, `60y`/`70y` non-healing anti-kite leash pruning distant kiters without stripping buffs, `4.5s`/`9.0s` OOC stuck-progress recovery, `SwellOfSoulsMode` gating `21307` on player kills + Mode 1 `0.85×` Lokholar base HP, selective player/pet/opposing-boss aggro, authentic spell rotations), and `'event_av_summon_elemental'` (`7268` / `7060`), registered via `AddSC_battleground_av()`.
-  - **Creature-Owned BG Summoning Ritual (`GameObject.cpp`):** Extended `GameObject::CanUseNow` and `GameObject::Use` (`GAMEOBJECT_TYPE_SUMMONING_RITUAL`) for Creature-owned Map 30 rituals (`178670` Alliance / `178465` Horde) with live-owner + team checks, stale/dead/non-channeling clicker pruning, `animSpell` (`11206`) cast validation, `GO_READY` double-trigger guard, clean `GO_JUST_DEACTIVATED` deletion (`!HasStaticDBSpawnData()`), and `[EpicAV]` clicker telemetry (`1, 3, 5, 8, 10/10` + trigger).
-  - **Guard Auto-Aggro Suppression (`Relations.cpp`):** Updated `Unit::CanAttackOnSight` on Map 30 so passive AV road/base guards do not auto-aggro Ivus (`13419`) or Lokholar (`13256`) on sight while players, player pets, and opposing Elemental Lords engage freely (and guards still retaliate if attacked).
-  - **Idempotent World DB Migration (`sql/custom/av_phase2_elementals.sql`):** Bound `ScriptName`s (`boss_av_elemental_lord`, `npc_av_elemental_summoner`, `event_av_summon_elemental`), registered `scripted_event_id` `7060`/`7268`, allocated uint16-safe `conditions` `60006` (`AV_COND_ELEM_COLLECTING`) on quests `6881/7386/6801/7385`, linked Primalist Thurloga (`13236`) to `gossip_menu` `60100 -> npc_text 6100`, and deleted obsolete `creature_ai_scripts` on `13419/13256/13442/13236` (keeping acolyte EventAI intact).
-- **Epic 2005 Alterac Valley — Phase 3 Wing Commanders & Air Strikes, Cavalry Charges, Ground Assaults & SQL (`av-epic`, `2da2707e0`):**
-  - **Wing Commanders & Air Strikes (`BattleGroundAV.{h,cpp}`, `battleground_av.cpp`, `GameObject.cpp`):** Implemented full 7-state Wing Commander lifecycle (`WC_CAPTIVE -> WC_ESCORTING -> WC_AT_BASE -> WC_AIRSTRIKE_READY -> WC_BEACON_ARMING -> WC_AIRBORNE -> WC_DEFEATED`) gated on `m_cfgWarMachine` (preserving `ClassicMode = 0` parity in `IsConditionFulfilled`). Spawns all 6 Beacon Spell Focus GOs (`178728/178727/178729` A; `178546/178548/178550` H) across Field of Strife & Snowfall in `StartingEventOpenDoors()`. `npc_av_wing_commander` handles captive rescue gossip (`GOSSIP_ACTION_INFO_DEF + 1`), verified bunker/tower spiral exits + valley road escape sprint (`REACT_PASSIVE`, `SetCombatMovement(false)`, `1.35×` speed so rooftop Tower Bowmen never freeze escapes, plus `4.5s`/`9.0s` OOC stuck recovery and `120s` prison respawn if slain en route), home-base `SetRespawnCoord` anchoring on arrival, team-wide `BG_AV_KILL_GET_COMMANDER` (`1× BHU`) + `25` faction rep + *Fallen Sky Lords* (`7301`/`7302`) trigger credits (`14026..14031`), Fleet turn-in unlock (`WC_AIRSTRIKE_READY`), and Beacon conjure gossip (`GOSSIP_ACTION_INFO_DEF + 2`, Revered rep check for humans / bypassed for bots). `event_av_beacon_plant` (`7323/7327/7319/7143/7150/7158`) spawns arming Beacon GOs (`178725/178724/178726` A; `178545/178547/178549` H) for `60s`; `GameObject::CanUseNow` (`CanPlayerDisarmBeacon`) + `go_av_airstrike_beacon` restrict disarm clicks strictly to the enemy team. On `60s` survival, spawns **1** matching elite flyer (`14946/14948/14947` A; `14943/14944/14945` H; strict cap `<= 3`/faction) flying an elevated `+13y` `FORCED_MOVEMENT_FLIGHT` loop (`npc_av_aerial_unit`, `21190` `+150%` speed) strafing enemies within `45y` (`15285` Fireball Volley `<= 19y` / `21188` Stun Bomb Attack) on a strict `4.0s` spell GCD.
-  - **Cavalry Charges (`BattleGroundAV.{h,cpp}`, `battleground_av.cpp`):** Implemented `CAV_COLLECTING -> CAV_READY -> CAV_CHARGING -> CAV_COOLDOWN`. `npc_av_tameable_mount` (`10990` Alterac Ram / `10981` Frostwolf) handles `21866`/`21794` Collar/Muzzle taming with `21863`/`21827` dummy auras, `60y`/death leash break, and Stable Master (`13617`/`13616`) delivery crediting `AreaExploredOrEventHappens(7027/7001)` (so `HandleQuestComplete` increments `[8]` with zero double-counting) and spawning stabled corral visuals (`13676`/`13618`, capped at `10`/side). Reaching scaled Hide + Mount quotas unlocks `npc_av_cavalry_commander` (`13577`/`13441`) launch gossip + `90s` auto-launch spawning **8×** Armor-Tier-scaled `2.0×`-speed `13576`/`13440` riders marching down the valley road via `npc_av_war_assault_unit` (`30y` combat-anchor leash, OOC stuck recovery, `10m` max wave / `15m` cooldown).
-  - **Ground Assaults (`BattleGroundAV.{h,cpp}`, `battleground_av.cpp`):** Implemented `GA_COLLECTING -> GA_READY -> GA_MARCHING -> GA_COOLDOWN`. Reaching scaled home (`28`) or enemy (`7`) Mine Supply quotas unlocks `npc_av_quartermaster` (`12096`/`12097`) gossip (`21398`/`21654` -> Attack Orders `17353`/`17442`) and `npc_av_ground_assault_marshal` (`13446` Teravaine / `13449` Garrick) quest `6846`/`6901` + gossip launch + `90s` auto-launch spawning **6×** Armor-Tier-scaled Commandos/Reavers (`13524..13527` / `13528..13531`) + **2×** Rangers/Outrunners (`13520..13523` / `13516..13519`) marching via `npc_av_war_assault_unit` (`10m` max wave / `15m` cooldown).
-  - **Read-Only `SenseThreads`-Safe Query Getters (`BattleGroundAV.{h,cpp}`):** Added 6 new `const` POD getters (`GetWingCommanderPos`, `GetBeaconFocusPos`, `GetActiveBeaconPos`, `GetCavalryPos`, `GetGroundAssaultPos`, `GetBeaconItemId`) backed by 500ms Map `Update()` snapshots alongside all 20 prior getters.
-  - **Idempotent World DB Migration (`sql/custom/av_phase3_warmachine.sql`):** Inserted missing Horde Beacon GO templates `178547` (*Jeztor's Beacon*) & `178549` (*Mulverick's Beacon*), normalized `data0 = 0` & bound `go_av_airstrike_beacon` on all 6 Beacon GOs, registered `scripted_event_id` `7323/7327/7319/7143/7150/7158` -> `event_av_beacon_plant`, set `InhabitType = 7` on `14943..14948`, allocated uint16-safe `conditions` `60007..60009` (`AV_COND_WC0..2_AT_BASE_COLLECT`) on Fleet quests (`6941..6943`, `6825..6827`), added missing `gossip_menu` `60101..60107`, bound all 7 creature `ScriptName`s (`38` entries), and deleted superseded `creature_ai_scripts`.
-- **Epic 2005 Alterac Valley — Phase 4 True 2005 Patch 1.5 Mode (`ClassicMode = 2`, `av-epic`, `12fc0c657`):**
-  - **Engine Fixes (`Conditions.cpp`, `GameObject.cpp`):** Fixed `CONDITION_RACE_CLASS` UB/crash on released player corpses by branching on `target->IsCorpse()` (`Corpse::getRaceMask()` && `!m_value2`) before casting to `Unit const*`; fixed `GameObject::isVisibleForInState` creature-owned stealthed/invisible trap visibility (`else trapNotVisible = true;` for non-cooperative enemies).
-  - **Config-Gated `battleground_events` `70..74` & Core State Machines (`BattleGroundAV.{h,cpp}`):** Explicitly initialized `m_activeEvents[70..74]` (`BG_AV_EVENT_KORRAK..BG_AV_EVENT_DENSE_PATROLS`) in `Reset()` (`0` vs `BG_EVENT_NONE`) for strict Mode `0`/`1` upstream isolation (avoiding `SpawnEvent`'s `std::map::operator[]` default-zero no-op); wired `AV_COND_RACIAL_TROPHIES_ENABLED = 23` in `IsConditionFulfilled` -> `m_cfgRacialTrophies`; added Korrak (`12159`, excluded from `IsScalableNpc`) Snowfall GY capture respawn lockout (`RESPAWN_ONE_DAY` while preserving lootable corpse for `18148`) + gates-open grid preload (`m_cfgKorrak`/`m_cfgShredders` only); implemented `PlantAvLandmine()` spawning unowned faction-aligned Landmines (`179325` A fac `1216` / `179324` H fac `1214`, `SetSpellId(0)` + `SetRespawnTime(600)` -> `10m` despawn / 1-charge auto-delete, `4y` trigger radius, `<= 8/side` cap, `>= 12y` spacing, zero friendly fire); implemented dual-path Zinfizzlex Shredders (`AVShredderState`: `SHREDDER_DISABLED/READY/ACTIVE/COOLDOWN`, `SpawnAssaultShredder`, cap `1/side`, `10m` max life, `10m` cooldown); implemented `OnRysonEyeActivated()` (`13221` Eye in the Sky + `21403` team stealth detection, `5m` duration / `5m` cooldown); exposed 12 new `SenseThreads`-safe read-only `const` POD getters (`GetKorrakPos`, `IsKorrakEnabled`, `IsLandminesEnabled`, `IsShreddersEnabled`, `IsSyndicateEnabled`, `IsRacialTrophiesEnabled`, `GetActiveLandmineCount`, `GetActiveLandminePos`, `GetShredderState`, `GetShredderGuid`, `GetShredderPos`, `GetZinfizzlexPos`) synced every `1s` on Map `Update()` with `[EpicAV]` telemetry.
-  - **Patch 1.5 ScriptDevAI (`battleground_av.cpp`):** Implemented and registered 7 scripts in `AddSC_battleground_av()`: `boss_av_korrak` (`9038` aggro yell, `15284` Cleave, `16856` Mortal Strike, `8269` Enrage, `23964` *Bloodrager's Requiem* every 65s, `45y` plateau leash, `OnKorrakDied`), `npc_av_winterax_troll` (role spells + `45y` Snowfall leash), `npc_av_mine_layer` (verified road choke patrol + `45s` OOC `PlantAvLandmine`), `npc_av_zinfizzlex` (preserves authentic `6861`/`6862` quests + gossip option `0` deploying autonomous Shredder for `20x 17422` Armor Scraps or `10x 17522/17542` Mine Supplies), `npc_av_shredder` (yields completely to human-possessed or personal item-crafted Shredders; autonomous BG Shredder marches `s_avValleyRoadN2S` casting `21559` *Shredder Armor Melt* + `15284` Cleave with `30y` leash & OOC stuck recovery), `npc_av_ryson` (quests `6847`/`6848` + beacon grant `21465`/`17363` A / `21464`/`17362` H), and `event_av_ryson_eye` (`7216`/`7218`/`7219`).
-  - **Idempotent World DB Migration (`sql/custom/av_phase4_patch15.sql`):** Registered `battleground_events` `70..74` (`36` creatures `3003030..3003065` + `3` GOs `3001010..3001012`: Korrak + 7 Winterax at Snowfall, 4 Mine Layers + 2 Explosives Experts, Zinfizzlex at Snowfall neutral camp `(-154.95, -220.11, 16.62)`, Ryson `Fac=35` + 6 Syndicate + Eye Chest/Focuses on eastern plateau, 14 patrolling Event 74 Battleguards `14284`/`14285`); updated `179324`/`179325` (`faction=1214/1216, data2=4, data4=1`), bound `21559` on `13378`/`13416` (`creature_template_spells`), allocated uint16-safe `conditions` `60010..60028` (`child < parent` `CONDITION_AND` gating 8 Racial Trophies `18142..18147, 18206, 18207` in `reference_loot_template (1)` on `AV_COND_RACIAL_TROPHIES_ENABLED` + swapped victim race), repaired & wired all 16 Bounty Hunter quests (`7361..7428`), Korrak quests (`7181/7202/7381/7382` + `+100%` `18148` loot), *Defusing the Threat* (`7367`/`7368`), and Ryson quests (`6847`/`6848` + `178584` -> `17354` loot + `scripted_event_id 7216/7218/7219`).
-- **Epic 2005 Alterac Valley — Phase 5 Polish, Tactical Nudges, Boss-Room Leash & Map 30 Profiling (`av-epic`, `50119c51f`):**
-  - **Boss-Room `45y` Leash & Split-Pull Belt-and-Suspenders (`BattleGroundAV.{h,cpp}`):** Added `BG_AV_NPC_DRAKAN` (`12121`) and `BG_AV_NPC_DUROS` (`12122`) to `HandleCreatureCreate` tracking alongside Vanndar (`11948`), Drek'Thar (`11946`), and all 8 Marshals/Warmasters (`14762..14765`, `14772/14773/14776/14777`); implemented 1s-throttled `UpdateBossRoomGuards()` (active when `ClassicMode >= 1 || EnableWarMachine`) that evades the boss room if the General or any live guard is kited `> 45y` from the General's respawn anchor and pulls idle live room siblings if any member is engaged within `45y` of home while 100% preserving stock ClassicDB `EventAI`.
-  - **Real-Player `/bg` Tactical Nudge POD API (`BattleGroundAV.{h,cpp}`):** Added `AVTacticalNudgeType` (`NUDGE_NONE`, `NUDGE_DEFEND_BASE`, `NUDGE_TRINKET_RECALL`, `NUDGE_SNOWFALL_KORRAK`, `NUDGE_SUMMON_ELEMENTAL`, `NUDGE_CAVALRY`, `NUDGE_MINES`, `NUDGE_SHREDDER`, `NUDGE_PUSH_OFFENSE`), `SetTeamTacticalNudge()` (10s same-team/same-type dedupe, immediate `NUDGE_NONE` clear, `[EpicAV]` instance-tagged logging), `GetTacticalNudgeName()`, `SenseThreads`-safe `const` getters `GetTeamTacticalNudge()` and `GetTeamTacticalNudgeRequester()`, and automatic expiry (`120s` default) in `Update(diff)`.
-  - **`MinMatchTimeBeforeRushSec` Wiring & Match-End Entity Cleanup (`BattleGroundAV.{h,cpp}`):** Tracked `m_matchElapsedMs` from `StartingEventOpenDoors()` while `STATUS_IN_PROGRESS` and exposed `GetMatchElapsedSec()` / `IsEarlyRushProtected()` (strict no-op when `0`); implemented `CleanupAllWarMachineEntities()` called in `EndBattleGround()` to clear `SetActiveObjectState(false)` and cleanly despawn all temporary Phase 2–4 entities (Elemental altars/summoners/acolytes/bosses, Wing Commander beacons/aerial units/spell focuses, stabled mounts, Cavalry & Ground Assault waves, Landmines, Shredders, Ryson's Eye) and clear active tactical nudges.
-  - **Per-Instance Map 30 Profiling & GM/SOAP Nudge Command (`Map.{h,cpp}`, `Chat.{h,cpp}`, `debugcmds.cpp`):** Added thread-safe per-`Map` instance `protected:` counters (`m_avProf*`, zero static globals) in `BattleGroundMap::Update()` emitting `[MapProf] Map 30 (AV inst=%u): ticks=%u avg=%.2fms max=%.2fms players=%u` every `60s` when Map 30 has players; added `SEC_ADMINISTRATOR` console/SOAP-enabled `.debug av nudge <a|h> <defend|trinket|korrak|snowfall|elemental|cavalry|mines|shredder|push|clear> [instanceId]` across active Map 30 instances.
-  - **Idempotent World DB Polish (`sql/custom/av_phase5_polish.sql`, `av_phase0_foundations.sql`, `av_phase3_warmachine.sql`):** Closed the AC `#10460` Marshal/Warmaster/Wolf split-pull exploit via `creature_linking_template` `flag |= 2` (`FLAG_TO_AGGRO_ON_AGGRO`) on all 10 Map 30 `master_entry IN (11946, 11948)` rows (`16385 -> 16387`, `16389 -> 16391`); fixed Horde *Empty Stables* (`quest_template 7001`) Orgrimmar (`76`) `+10` reputation parity with Alliance `7027`; added `AND condition_id NOT BETWEEN 60021 AND 60028` re-run guard in `av_phase0_foundations.sql` and corrected the `36 -> 38` creature count comment in `av_phase3_warmachine.sql`.
+- **4-Phase Content Progression (`ContentPhase`):** Progress your realm naturally through Vanilla eras—Phase 1 (MC, Onyxia, Dire Maul, and original Patch 1.4 Rank 7–10 blue PvP sets), Phase 2 (+BWL, ZG, R12–13 epics, original R14 weapons, WSG bracers), Phase 3 (+AQ20/40 and AV *Don Rodrigo's Band*), and Phase 4 (+Naxxramas, Patch 1.11 PvP armor revamp, added R14 weapons, WSG leggings). Supports live `.reload config`.
+- **Population-Scaled Respawns (`DynamicRespawn.*`):** When a quest hub or zone gets crowded with players and bots, normal/elite mobs, corpses, herbs, and mineral veins respawn faster—while keeping rares, world bosses, guards, instances, quest chests, and long-timer herbs (like Black Lotus) strictly protected.
+- **Fair Classic Honor Ranking & 6 Stock Fixes:** Bots can help keep the PvP pool healthy without drowning out real players, thanks to `Honor.BotCpMultiplier`, `Honor.BotWeeklyCpCap`, and `Honor.DecayRate`. Also fixes 6 long-standing core Honor bugs—including the Jan 1–7 New Year calendar rollover underflow, double-counted rank points, missing decay for inactive ranked characters, online session overwrites during maintenance, and slow N+1 database loading.
+- **Smart `.instance reset` & `.instance status`:** Real players can safely reset normal dungeons with a single command (or our companion minimap button addon). Pre-flight checks verify nobody is dead, in combat, or fighting a boss; everyone is cleanly moved outside the remembered entrance portal before resetting. `Instance.MaxPerHour` lets you keep the Blizzlike 5/hour cap or set `0` for unlimited resets—and bots are exempted from sharing your account's hourly cap.
+- **Optional Free Talent Respecs (`NoResetTalentsCost`):** Lets players and pets reset talents for free when enabled.
+- **Multi-Tap Mining Skill-Ups:** Every player mining a multi-tap vein gets their rightful skill-up chance once per vein respawn.
+- **Protecting Escort NPCs from Autonomous Bots:** When a solo bot (or bot-only group with no real players) starts an escort or follower quest, it auto-completes behind the scenes while leaving the NPC untouched in place—so bots never drag away, despawn, or kill escort NPCs that real players are waiting on.
+- **World PvP Town Defense Alerts:** When an enemy player attacks or kills a faction guard or town civilian, the core queues a thread-safe defense alert so nearby bots can rally to defend the town.
+- **Reliable Flight Paths & Local Chat:** Keeps `General`, `LocalDefense`, and `Trade - City` synced properly when taking flight paths or manually joining channels, fixes fast short-hop route starts, prevents cross-map/battleground/opposite-faction Neutral FM flight glitches, and cleans up safely if a transfer fails.
+- **Playerless Dungeon Runtime & Remote Combat Ticks:** Keeps bot AI running smoothly inside dungeons even when no real player is inside, updates creatures fighting distant bots at a configurable interval (`BotRemoteCombatUpdateInterval`), and supports one-way off-mesh cliff/waterfall drops (Wailing Caverns and Maraudon).
 
 ---
 
-## 3. High-Bot-Count Performance, Stability & Build Fixes
+## 3. True 2005 Alterac Valley (`BattleGround.AV.ClassicMode`)
 
-- Skips bot client visibility/UpdateData/zlib packet serialization, skips visibility grid scans on playerless maps, filters area-broadcast fan-out (`ShouldDeliverBroadcastToBot`), scopes `ActiveZonePlayerRange` checks, guards unloaded-grid relocations, and guards `Player::UpdateAI` with `IsInWorld`.
-- Ensures `World::CleanupsBeforeStop` joins `AhBot` worker threads cleanly before halting, guards Windows CLI input threads (`GetConsoleMode`) for hidden/non-interactive launches, and installs `mangosd.pdb` in `Release` builds.
+Choose between stock AV (`Mode 0`), War-Machine AV (`Mode 1`), or **True 2005 Patch 1.5 AV (`Mode 2`)**—all live-reloadable for the next match:
+
+- **No-Reinforcement Tug-of-War (`Mode 2`):** Removes ticket bleed, sets 5-minute capture timers, strengthens guards/officers/bosses (`1.35×`), and triggers periodic Captain & General warcry buffs.
+- **Elemental Lords (Ivus & Lokholar):** Full turn-in, escort, 10-player summoning circle ritual, staging, march, anti-kite leash, and automatic deadlock recovery if a summoner dies.
+- **Wing Commanders & Air Strikes:** Captive rescue escorts, home-base fleet turn-ins, enemy-disarmable Sky Strike beacons, and orbiting elite flyers strafing enemies below.
+- **Cavalry Charges & Infantry Ground Assaults:** Ram/Wolf taming and hide deliveries launch armor-tiered 8-rider Cavalry charges; mine supply quotas unlock armored Commando/Reaver infantry pushes.
+- **Patch 1.5 Classics:** Korrak the Bloodrager and Winterax Trolls at Snowfall (with respawn lockout after capture), patrolling Mine Layers planting faction-safe Landmines, Master Engineer Zinfizzlex's autonomous Shredders, Syndicate Master Ryson's stealth-detection Eye, and 8 Racial Trophies with Bounty Hunter quests.
+- **Boss-Room Anti-Exploit & `/bg` Tactical Nudges:** Keeps Vanndar/Drek'Thar and their Marshals/Warmasters linked (preventing split-pulling and >45y kiting), supports optional early-rush protection (`MinMatchTimeBeforeRushSec`), lets real players nudge bots via `/bg` keywords (plus GM `.debug av nudge`), cleans up all temporary war-machine spawns at match end, and logs per-instance AV tick profiling.
 
 ---
+
+## 4. Classic Dungeon & Raid Script Fixes
+
+Dozens of stock ScriptDevAI crashes, soft-locks, missing spawns, and broken boss phases have been fixed across Classic PvE:
+
+- **13+ Classic 5-Man Dungeons:** Fixed Mr. Smite's chest loading and soft-lock in **Deadmines**; Voidwalker door persistence in **Shadowfang Keep**; Disciple death recovery and off-mesh chasm links in **Wailing Caverns**; Kelris/shrine wave guards in **BFD**; Thermaplugg null checks in **Gnomeregan**; Ward Keeper death guards in **RFK**; Whitemane's door soft-lock and save/load in **Scarlet Monastery**; gong mob filtering in **RFD**; Stone Keeper resets in **Uldaman**; Larva Spewer logging in **Maraudon**; Avatar flames and protector restores in **Sunken Temple**; Phalanx/Lyceum/bar patrol/Moira/door saves in **BRD**; Flamewreath loop, Emberseer wipe reset, and Drakkisath door in **BRS**; Dreadsteed crash and Ironbark reload in **Dire Maul**; Gandling side-room wipe resets in **Scholomance**; and Abomination iterator-erase crash, Postmaster/Black Guards persistence, Baron fallback, and Rat Trap fixes in **Stratholme**.
+- **Classic Raid Script Fixes (Part 6):**
+  - **Zul'Gurub:** Fixed High Priestess Mar'li using Venoxis's spell lists instead of her own.
+  - **AQ20:** Fixed Ossirian wipe crystal cleanup and enabled Rajaxx's wave delay progression for waves 1–6 (not just wave 7).
+  - **AQ40:** Kept the Twin Emperors entrance gate properly closed until Huhuran dies, and gave Eye Tentacles *Mind Flay* instead of *Hamstring*.
+  - **Naxxramas:** Fixed Thaddius completion & Phase 1 add fake-deaths (which previously broke progression), swapped Four Horsemen Zeliek's inverted actions & guarded Shield Walls on HP%, reset Sapphiron's Icebolt counter between air phases, enabled Kel'Thuzad's `<40%` Phase 2 Guardians & broadcast texts, fixed Noth's Balcony Phases 2 & 3, and fixed Gothik's combat gate reopen & dead-player side check.
+  - **BWL Access:** Allowed autonomous bots to use the *Orb of Command* (`GO 179879`) once BWL is unlocked by `ContentPhase`, while keeping the attunement quest strictly required for real players.
+
+---
+
+## 5. Core Stability, Crash & Memory Leak Fixes
+
+- **MySQL Client Upgrade (`8.4.0.0 → 8.4.13.1 LTS`):** Eliminates the upstream MySQL Bug `#37202066` prepared-statement memory leak that was leaking ~350 MB over 20 minutes on busy servers.
+- **Crash Fixes:** Resolved the logout/group-invite use-after-free crash (`Group::m_invitees`), the charmed `PlayerAI`/`UnitAI` mid-cast self-destruction crash, the `GameObject::SetFakeCaster` spell-cancel crash (e.g., trap casts after a temporary caster leaves), and `World::CleanupsBeforeStop` shutdown races.
+- **Gameplay & Log Hygiene:** Fixed stale `Mail::has_items = 1` flags on gold-only/emptied mail, cleaned up orphaned `item_loot` rows on buyback purge/delete, hardened Guild Charter petition checks, restored SFK *Haunting Spirits* (`7057`) summons, prevented blank Paladin *Judgement* casts (`20271`), stopped non-trap unlock abuse on trap GameObjects, fixed `npc_garments_of_questsAI` escort spam, fixed *Defias Overseer* summon path errors, added missing continent/Hyjal graveyards, and added `shared_mutex` locks to Guild and Group maps.
+
+---
+
+## 6. Custom SQL Migrations (`sql/custom/`)
+
+Apply to the world database (`classicmangos`) as needed. All scripts are designed to be idempotent:
+
+| SQL File | Purpose |
+|---|---|
+| `pvp_content_phase_vendors.sql` | Restores original Patch 1.4 Rank 7–10 PvP vendor sets for `ContentPhase` gating (phases 1–3). |
+| `av_phase0_foundations.sql` | Epic AV step 1: turn-in/loot conditions, mine crate gating, NPC gossip flags, Warmaster Garrick spawn. |
+| `av_phase2_elementals.sql` | Epic AV step 2: Ivus & Lokholar boss/summoner bindings, rituals, and Thurloga gossip menu. |
+| `av_phase3_warmachine.sql` | Epic AV step 3: Wing Commanders, Beacons, Cavalry, Ground Assaults, gossip menus, and quest conditions. |
+| `av_phase4_patch15.sql` | Epic AV step 4: Korrak, Mine Layers, Zinfizzlex/Shredders, Ryson/Eye, patrols, and 8 Racial Trophy quests. |
+| `av_phase5_polish.sql` | Epic AV step 5: Boss-room Marshal/Warmaster aggro linking and Horde *Empty Stables* rep parity. |
+| `wc_travelnodes_offmesh_links.sql` | Adds navmesh-verified Wailing Caverns chasm jump/drop bot travel links. |
+| `r3_graveyard_and_deadmines_fixes.sql` | Adds Map 0/1 graveyard fallbacks, Mount Hyjal graveyard link, and fixes Defias Overseer spawn pathing. |
+| `raid_mechanics_fixes.sql` | Starts AQ40's Twin Emperors gate closed until Huhuran falls and fixes Eye Tentacle *Mind Flay*. |
+
+---
+
+## 7. Quick-Start `mangosd.conf` Options
+
+All options below are documented in `src/mangosd/mangosd.conf.dist.in` with their stock upstream defaults.
+
+| Key | C++ Default | Recommended (1,500+ Bots) | Purpose |
+|---|---|---|---|
+| `MapUpdate.Threads` | `3` | `8` | Parallel map update threads |
+| `mmap.preload` | `0` | `1` | Preload navmeshes (**required** for `AiPlayerbot.SenseThreads > 0`) |
+| `BotRemoteCombatUpdateInterval` | `0` | `200` | Update interval (ms) for distant bot combat & pets/totems |
+| `ContentPhase` | `4` | `1`–`4` | Realm progression gate (`1`=MC/Ony/DM .. `4`=Naxx) |
+| `NoResetTalentsCost` | `0` | `0` or `1` | Free player and pet talent resets |
+| `Instance.MaxPerHour` | `5` | `0` or `5` | Normal dungeon resets/entries per hour (`0`=unlimited) |
+| `TaxiFlightChatFix` | `0` | `1` | Restore local chat channels cleanly after taxi flights on 1.12.1 |
+| `DynamicRespawn.Enabled` | `0` | `1` | Speed up crowded overworld mob & corpse respawns |
+| `Rate.Creature.Respawn` | `1.0` | `1.0` | Base creature respawn multiplier |
+| `DynamicRespawn.Range` | `150.0` | `120.0` | Radius (yd) to count nearby players and bots |
+| `DynamicRespawn.Threshold` | `1` | `6` | Nearby pop before creature speedup begins |
+| `DynamicRespawn.ScalePerPlayer` | `0.5` | `0.15` | Speedup per extra player/bot |
+| `DynamicRespawn.MinTime` | `15` | `65` | Minimum creature respawn floor (sec) |
+| `DynamicRespawn.LootedCorpseDelay` | `8` | `12` | Looted corpse decay floor (sec) |
+| `DynamicRespawn.UnlootedCorpseMin` | `35` | `65` | Unlooted corpse decay floor (sec) |
+| `DynamicRespawn.ResourceEnabled` | `0` | `1` | Speed up herb and ore respawns in busy zones |
+| `Rate.Resource.Respawn` | `1.0` | `1.0` | Base resource node respawn multiplier |
+| `DynamicRespawn.ResourceThreshold` | `10` | `10` | Zone pop before resource speedup begins |
+| `DynamicRespawn.ResourceScalePerPlayer` | `0.04` | `0.04` | Resource speedup per extra zone player |
+| `DynamicRespawn.ResourceMaxSpeedup` | `4.0` | `4.0` | Max speedup for normal herb/mine nodes |
+| `DynamicRespawn.ResourceMinTime` | `75` | `75` | Minimum respawn floor for normal nodes (sec) |
+| `DynamicRespawn.ResourceRareThresholdSec` | `1800` | `1800` | Threshold identifying rare nodes like Black Lotus (sec) |
+| `DynamicRespawn.ResourceRareMaxSpeedup` | `2.0` | `2.0` | Max speedup cap for rare nodes |
+| `DynamicRespawn.ResourceRareMinTime` | `1800` | `1800` | Minimum respawn floor for rare nodes (sec) |
+| `BattleGround.AV.ClassicMode` | `0` | `2` | AV mode (`0`=stock, `1`=War-Machine, `2`=True 2005 Patch 1.5) |
+| `BattleGround.AV.EnableReinforcements` | `-1` | `-1` | Tickets (`-1`=inherit: on Mode 0/1, off Mode 2; `0`/`1`) |
+| `BattleGround.AV.CaptureTimerSeconds` | `0` | `0` | Capture time (`0`=inherit: `240s` Mode 0/1, `300s` Mode 2) |
+| `BattleGround.AV.EnableWarMachine` | `-1` | `-1` | War-machine turn-ins/buffs/bosses (`-1`=inherit Mode `>=1`) |
+| `BattleGround.AV.EnableKorrak` | `-1` | `-1` | Korrak & Winterax at Snowfall (`-1`=inherit Mode `2`) |
+| `BattleGround.AV.EnableLandmines` | `-1` | `-1` | Patrolling Mine Layers & traps (`-1`=inherit Mode `2`) |
+| `BattleGround.AV.EnableShredders` | `-1` | `-1` | Zinfizzlex & autonomous Shredders (`-1`=inherit Mode `2`) |
+| `BattleGround.AV.EnableSyndicate` | `-1` | `-1` | Ryson & stealth-detection Eye (`-1`=inherit Mode `2`) |
+| `BattleGround.AV.EnableRacialTrophies` | `-1` | `-1` | 8 racial corpse-loot trophies (`-1`=inherit Mode `2`) |
+| `BattleGround.AV.NpcStrengthMultiplier` | `0.0` | `0.0` | AV NPC HP+damage mult (`0.0`=inherit: `1.0` / `1.35` Mode 2) |
+| `BattleGround.AV.QuotaScalePercent` | `100` | `100` | Turn-in quota scale percentage (`10..500`, `100`=authentic) |
+| `BattleGround.AV.SwellOfSoulsMode` | `1` | `1` | Boss kill-growth (`0`=off, `1`=Lokholar only, `2`=both) |
+| `BattleGround.AV.MinMatchTimeBeforeRushSec` | `0` | `0` | Optional early-rush boss protection timer (sec, `0`=off) |
+| `Honor.BotCpMultiplier` | `1.0` | `0.25` | Scales autonomous bot Honor CP gain (players unaffected) |
+| `Honor.BotWeeklyCpCap` | `0` | `100000` | Caps weekly bot standing CP (`0`=uncapped) |
+| `Honor.DecayRate` | `0.20` | `0.10`–`0.20` | Weekly Classic Honor RP decay rate (Blizzlike `0.20`) |
+
+---
+
+## 8. Technical Commit & Architecture Reference
+
+<details>
+<summary>Technical Commit & Architecture Changelog (Click to Expand)</summary>
 
 ## 4. Bug Fixes
 
@@ -171,47 +226,4 @@ Paired with `siactive/playerbots@bbc894d9`.
 
 ---
 
-## 5. Quick-Start `mangosd.conf` Options
-
-All options below are documented in `src/mangosd/mangosd.conf.dist.in` with their upstream-compatible defaults.
-
-| Key | C++ Default | Recommended (1,500+ Bots) | Purpose |
-|---|---|---|---|
-| `MapUpdate.Threads` | `3` | `8` | Parallel map update threads |
-| `mmap.preload` | `0` | `1` | Preload navmeshes (**required** for `AiPlayerbot.SenseThreads > 0`) |
-| `BotRemoteCombatUpdateInterval` | `0` | `200` | 5 Hz updates for remote bot combat & pets/totems |
-| `ContentPhase` | `4` | `1`–`4` | Progression gate (`1`=MC/Ony/DM .. `4`=Naxx) |
-| `NoResetTalentsCost` | `0` | `0` or `1` | Free player/pet talent resets |
-| `DynamicRespawn.Enabled` | `0` | `1` | Scale overworld mob respawn/corpse decay by nearby pop |
-| `Rate.Creature.Respawn` | `1.0` | `1.0` | Base creature respawn multiplier |
-| `DynamicRespawn.Range` | `150.0` | `120.0` | Nearby player+bot scan radius (yd) |
-| `DynamicRespawn.Threshold` | `1` | `6` | Players+bots before creature speedup begins |
-| `DynamicRespawn.ScalePerPlayer` | `0.5` | `0.15` | Speedup per extra player/bot |
-| `DynamicRespawn.MinTime` | `15` | `65` | Minimum creature respawn floor (sec) |
-| `DynamicRespawn.LootedCorpseDelay` | `8` | `12` | Looted corpse decay floor (sec) |
-| `DynamicRespawn.UnlootedCorpseMin` | `35` | `65` | Unlooted corpse decay floor (sec) |
-| `DynamicRespawn.ResourceEnabled` | `0` | `1` | Scale Herbalism/Mining node respawns by zone pop |
-| `Rate.Resource.Respawn` | `1.0` | `1.0` | Base resource node respawn multiplier |
-| `DynamicRespawn.ResourceThreshold` | `10` | `10` | Zone players+bots before node speedup starts |
-| `DynamicRespawn.ResourceScalePerPlayer` | `0.04` | `0.04` | Resource speedup per extra zone player |
-| `DynamicRespawn.ResourceMaxSpeedup` | `4.0` | `4.0` | Max speedup for standard herb/mine nodes |
-| `DynamicRespawn.ResourceMinTime` | `75` | `75` | Min respawn floor for standard nodes (sec) |
-| `DynamicRespawn.ResourceRareThresholdSec` | `1800` | `1800` | Base respawn threshold identifying rare nodes (sec) |
-| `DynamicRespawn.ResourceRareMaxSpeedup` | `2.0` | `2.0` | Max speedup cap for rare nodes |
-| `DynamicRespawn.ResourceRareMinTime` | `1800` | `1800` | Min respawn floor for rare nodes (sec) |
-| `BattleGround.AV.ClassicMode` | `0` | `2` | AV mode (`0`=stock, `1`=War-Machine, `2`=True 2005 Patch 1.5) |
-| `BattleGround.AV.EnableReinforcements` | `-1` | `-1` | Tickets (`-1`=inherit: on Mode 0/1, off Mode 2; `0`=off; `1`=on) |
-| `BattleGround.AV.CaptureTimerSeconds` | `0` | `0` | GY/tower cap time (`0`=inherit: `240s` Mode 0/1, `300s` Mode 2; `1..600`) |
-| `BattleGround.AV.EnableWarMachine` | `-1` | `-1` | War-machine turn-ins/buffs/bosses (`-1`=inherit Mode `>=1`, `0`/`1`) |
-| `BattleGround.AV.EnableKorrak` | `-1` | `-1` | Korrak & Winterax at Snowfall (`-1`=inherit Mode `2`, `0`/`1`) |
-| `BattleGround.AV.EnableLandmines` | `-1` | `-1` | Patrolling Mine Layers & Landmine traps (`-1`=inherit Mode `2`, `0`/`1`) |
-| `BattleGround.AV.EnableShredders` | `-1` | `-1` | Master Engineer Zinfizzlex & Shredders (`-1`=inherit Mode `2`, `0`/`1`) |
-| `BattleGround.AV.EnableSyndicate` | `-1` | `-1` | Syndicate Master Ryson & Eye (`-1`=inherit Mode `2`, `0`/`1`) |
-| `BattleGround.AV.EnableRacialTrophies` | `-1` | `-1` | 8 racial corpse-loot trophies (`-1`=inherit Mode `2`, `0`/`1`) |
-| `BattleGround.AV.NpcStrengthMultiplier` | `0.0` | `0.0` | AV guard/officer/boss HP+dmg mult (`0.0`=inherit: `1.0` Mode 0/1, `1.35` Mode 2) |
-| `BattleGround.AV.QuotaScalePercent` | `100` | `100` | Turn-in quota scale percentage (`10..500`, `100`=authentic) |
-| `BattleGround.AV.SwellOfSoulsMode` | `1` | `1` | Swell of Souls kill-growth (`0`=off, `1`=Lokholar only, `2`=both) |
-| `BattleGround.AV.MinMatchTimeBeforeRushSec` | `0` | `0` | Optional early-rush boss protection timer (`0..3600`, `0`=off) |
-| `Honor.BotCpMultiplier` | `1.0` | `0.25` | Scales autonomous random-bot Honor CP gain (`0.0–10.0`, real players unaffected) |
-| `Honor.BotWeeklyCpCap` | `0` | `100000` | Caps random-bot weekly standing CP (`0`=uncapped) while keeping faction pool width `N` |
-| `Honor.DecayRate` | `0.20` | `0.10`–`0.20` | Weekly Classic Honor RP decay rate (`0.0–1.0`, Blizzlike `0.20`) |
+</details>
