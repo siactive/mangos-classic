@@ -266,9 +266,9 @@ struct boss_nothAI : public BossAI
                     m_subWavesCount = 0;
                     switch (m_phaseSub)
                     {
-                        case PHASE_SKELETON_1: ResetTimer(NOTH_PHASE_GROUND, 110u * IN_MILLISECONDS); break;
-                        case PHASE_SKELETON_2: ResetTimer(NOTH_PHASE_GROUND, 180u * IN_MILLISECONDS); break;
-                        case PHASE_SKELETON_3: DisableTimer(NOTH_PHASE_GROUND); break;
+                        case PHASE_SKELETON_1: ResetCombatAction(NOTH_PHASE_BALCONY, 110u * IN_MILLISECONDS); break;
+                        case PHASE_SKELETON_2: ResetCombatAction(NOTH_PHASE_BALCONY, 180u * IN_MILLISECONDS); break;
+                        case PHASE_SKELETON_3: DisableCombatAction(NOTH_PHASE_BALCONY); break;
                     }
                     m_phase = PHASE_GROUND;
                     DisableCombatAction(action);

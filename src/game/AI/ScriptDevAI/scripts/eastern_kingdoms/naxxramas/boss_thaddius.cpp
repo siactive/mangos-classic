@@ -130,7 +130,7 @@ struct boss_thaddiusAI : public BossAI
 
     void JustDied(Unit* killer) override
     {
-        BossAI::Aggro(killer);
+        BossAI::JustDied(killer);
         if (m_instance)
         {
             // Force Despawn of Adds
@@ -277,6 +277,11 @@ struct boss_thaddiusAddsAI : public BossAI
         JustDied(attacker);                                  // Texts
         ResetTimer(THADDIUS_ADD_REVIVE, 10s);
     }
+
+    void JustDied(Unit* killer) override
+    {
+        CombatAI::JustDied(killer);
+    }
 };
 
 /************
@@ -289,7 +294,12 @@ struct boss_stalaggAI : public boss_thaddiusAddsAI
     {
         AddOnKillText(SAY_STAL_SLAY);
         AddOnAggroText(SAY_STAL_AGGRO);
-        AddOnDeathText(SAY_STAL_DEATH);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        boss_thaddiusAddsAI::JustDied(killer);
+        DoBroadcastText(SAY_STAL_DEATH, m_creature, killer);
     }
 
     void OnSpellCast(SpellEntry const* spellInfo, Unit* /*target*/) override
@@ -312,7 +322,12 @@ struct boss_feugenAI : public boss_thaddiusAddsAI
     {
         AddOnKillText(SAY_FEUG_SLAY);
         AddOnAggroText(SAY_FEUG_AGGRO);
-        AddOnDeathText(SAY_FEUG_DEATH);
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        boss_thaddiusAddsAI::JustDied(killer);
+        DoBroadcastText(SAY_FEUG_DEATH, m_creature, killer);
     }
 };
 

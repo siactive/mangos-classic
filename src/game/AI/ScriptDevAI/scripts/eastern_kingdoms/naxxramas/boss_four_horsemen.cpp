@@ -154,11 +154,11 @@ struct boss_lady_blaumeuxAI : public BossAI
         switch (action)
         {
             case BLAUMEUX_SHIELD_WALL_50:
-                if (DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
+                if (m_creature->GetHealthPercent() <= 50.0f && DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
                     DisableCombatAction(action);
                 break;
             case BLAUMEUX_SHIELD_WALL_20:
-                if (DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
+                if (m_creature->GetHealthPercent() <= 20.0f && DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
                     DisableCombatAction(action);
                 break;
             case BLAUMEUX_SPECIAL:
@@ -221,11 +221,11 @@ struct boss_alexandros_mograineAI : public BossAI
         switch (action)
         {
             case MOGRAINE_SHIELD_WALL_50:
-                if (DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
+                if (m_creature->GetHealthPercent() <= 50.0f && DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
                     DisableCombatAction(action);
                 break;
             case MOGRAINE_SHIELD_WALL_20:
-                if (DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
+                if (m_creature->GetHealthPercent() <= 20.0f && DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
                     DisableCombatAction(action);
                 break;
             case MOGRAINE_SPECIAL:
@@ -288,11 +288,11 @@ struct boss_thane_korthazzAI : public BossAI
         switch (action)
         {
             case KORTHAZ_SHIELD_WALL_50:
-                if (DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
+                if (m_creature->GetHealthPercent() <= 50.0f && DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
                     DisableCombatAction(action);
                 break;
             case KORTHAZ_SHIELD_WALL_20:
-                if (DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
+                if (m_creature->GetHealthPercent() <= 20.0f && DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
                     DisableCombatAction(action);
                 break;
             case KORTHAZ_SPECIAL:
@@ -355,20 +355,20 @@ struct boss_sir_zeliekAI : public BossAI
         switch (action)
         {
             case ZELIEK_SHIELD_WALL_50:
-                if (DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
+                if (m_creature->GetHealthPercent() <= 50.0f && DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
                     DisableCombatAction(action);
                 break;
             case ZELIEK_SHIELD_WALL_20:
-                if (DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
+                if (m_creature->GetHealthPercent() <= 20.0f && DoCastSpellIfCan(nullptr, SPELL_SHIELDWALL) == CAST_OK)
                     DisableCombatAction(action);
                 break;
-            case ZELIEK_ENRAGE:
+            case ZELIEK_SPECIAL:
             {
                 DoBroadcastText(SAY_ZELI_SPECIAL, m_creature);
                 ResetCombatAction(action, RandomTimer(5s, 120s));
                 break;
             }
-            case ZELIEK_SPECIAL:
+            case ZELIEK_ENRAGE:
                 m_creature->SetSpellList(m_creature->GetCreatureInfo()->SpellList + 1);
                 DisableCombatAction(action);
                 break;

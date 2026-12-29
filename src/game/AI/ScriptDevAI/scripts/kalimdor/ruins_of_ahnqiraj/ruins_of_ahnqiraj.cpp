@@ -182,13 +182,27 @@ void instance_ruins_of_ahnqiraj::OnCreatureRespawn(Creature* creature)
 
 void instance_ruins_of_ahnqiraj::OnCreatureGroupDespawn(CreatureGroup* group, Creature* /*creature*/)
 {
-    // last wave makes rajaxx attack immediately
-    if (group->GetGroupEntry().StringId == instance->GetMapDataContainer().GetStringId("AQ20_ZERRAN"))
-    {
-        if (GetData(TYPE_RAJAXX) != IN_PROGRESS)
-            return;
+    if (GetData(TYPE_RAJAXX) != IN_PROGRESS)
+        return;
 
+    auto const& mapData = instance->GetMapDataContainer();
+    uint32 const groupStringId = group->GetGroupEntry().StringId;
+
+    // last wave makes rajaxx attack immediately
+    if (groupStringId == mapData.GetStringId("AQ20_ZERRAN"))
+    {
         m_armyDelayTimer = 1;
+    }
+    // waves 1-6 advance to the next wave shortly after despawning
+    else if (groupStringId == mapData.GetStringId("AQ20_QEEZ") ||
+             groupStringId == mapData.GetStringId("AQ20_TUUBID") ||
+             groupStringId == mapData.GetStringId("AQ20_DRENN") ||
+             groupStringId == mapData.GetStringId("AQ20_XURREM") ||
+             groupStringId == mapData.GetStringId("AQ20_YEGGETH") ||
+             groupStringId == mapData.GetStringId("AQ20_PAKKON"))
+    {
+        if (m_armyDelayTimer > 2000)
+            m_armyDelayTimer = 2000;
     }
 }
 
@@ -220,11 +234,13 @@ void instance_ruins_of_ahnqiraj::SetData(uint32 type, uint32 data)
         case TYPE_MOAM:
         case TYPE_BURU:
         case TYPE_AYAMISS:
+            m_encounter[type] = data;
+            break;
         case TYPE_OSSIRIAN:
-            if (type == FAIL)
+            if (data == FAIL)
             {
                 GuidVector crystals;
-                GetGameObjectGuidVectorFromStorage(GO_OSSIRIAN_CRYSTAL, crystals);
+                GetGameObjectGuidVectorFromStorage(GO_OSSIRIAN_CRYSTAL, crystals, true);
                 for (uint32 i = 1; i < crystals.size(); ++i) // skip first
                 {
                     if (GameObject* go = instance->GetGameObject(crystals[i]))
@@ -233,7 +249,8 @@ void instance_ruins_of_ahnqiraj::SetData(uint32 type, uint32 data)
                         go->SetForcedDespawn();
                     }
                 }
-                m_goEntryGuidCollection[GO_OSSIRIAN_CRYSTAL].resize(1); // keeps first
+                if (!m_goEntryGuidCollection[GO_OSSIRIAN_CRYSTAL].empty())
+                    m_goEntryGuidCollection[GO_OSSIRIAN_CRYSTAL].resize(1); // keeps first
             }
             m_encounter[type] = data;
             break;

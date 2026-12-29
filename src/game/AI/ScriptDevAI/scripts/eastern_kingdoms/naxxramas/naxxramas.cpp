@@ -487,6 +487,8 @@ void instance_naxxramas::SetData(uint32 type, uint32 data)
             m_auiEncounter[type] = data;
             break;
         case TYPE_GOTHIK:
+        {
+            uint32 const prevState = m_auiEncounter[type];
             m_auiEncounter[type] = data;
             switch (data)
             {
@@ -509,7 +511,7 @@ void instance_naxxramas::SetData(uint32 type, uint32 data)
                     }
                     break;
                 case FAIL:
-                    if (m_auiEncounter[type] == IN_PROGRESS)
+                    if (prevState == IN_PROGRESS)
                         DoUseDoorOrButton(GO_MILI_GOTH_COMBAT_GATE);
                     DoUseDoorOrButton(GO_MILI_GOTH_ENTRY_GATE);
                     break;
@@ -518,12 +520,13 @@ void instance_naxxramas::SetData(uint32 type, uint32 data)
                     DoUseDoorOrButton(GO_MILI_GOTH_EXIT_GATE);
                     DoUseDoorOrButton(GO_MILI_HORSEMEN_DOOR);
                     // Open the central gate if Gothik is defeated before doing so
-                    if (m_auiEncounter[type] == IN_PROGRESS)
+                    if (prevState == IN_PROGRESS)
                         DoUseDoorOrButton(GO_MILI_GOTH_COMBAT_GATE);
                     StartNextDialogueText(NPC_THANE);
                     break;
             }
             break;
+        }
         case TYPE_FOUR_HORSEMEN:
         {
             // Skip if already set

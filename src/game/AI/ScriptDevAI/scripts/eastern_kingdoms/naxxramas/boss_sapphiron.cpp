@@ -161,6 +161,7 @@ struct boss_sapphironAI : public BossAI
     void HandleGroundPhase()
     {
         m_phase = PHASE_GROUND;
+        m_iceboltCount = 0;
         m_creature->SetSpellList(SPELLSET_GROUND);
         SetDeathPrevention(false);
         SetCombatMovement(true);
@@ -201,6 +202,7 @@ struct boss_sapphironAI : public BossAI
                 if (m_creature->GetHealthPercent() > 10.f)
                 {
                     m_phase = PHASE_LIFT_OFF;
+                    m_iceboltCount = 0;
                     SetDeathPrevention(true);
                     m_creature->InterruptNonMeleeSpells(false);
                     SetCombatMovement(false);

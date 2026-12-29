@@ -11855,7 +11855,13 @@ void Player::PrepareGossipMenu(WorldObject* pSource, uint32 menuId, bool forceQu
 
         if (gossipMenu.conditionId && !sObjectMgr.IsConditionSatisfied(gossipMenu.conditionId, this, GetMap(), pSource, CONDITION_FROM_GOSSIP_OPTION))
         {
-            if (IsGameMaster())                             // Let GM always see menu items regardless of conditions
+            bool allowBotBwlOrb = false;
+#ifdef ENABLE_PLAYERBOTS
+            if (!isRealPlayer() && pSource && pSource->GetEntry() == 179879 && gossipMenu.conditionId == 249 &&
+                sPlayerbotAIConfig.classicRaidMechanics && World::IsMapUnlockedByContentPhase(469))
+                allowBotBwlOrb = true;
+#endif
+            if (IsGameMaster() || allowBotBwlOrb)           // Let GM (and autonomous bots on BWL Orb when phase unlocked) see menu items
                 isGMSkipConditionCheck = true;
             else
             {

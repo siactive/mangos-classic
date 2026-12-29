@@ -192,8 +192,7 @@ void instance_temple_of_ahnqiraj::OnObjectCreate(GameObject* go)
                 go->SetGoState(GO_STATE_ACTIVE);
             break;
         case GO_TWINS_ENTER_DOOR:
-            if (m_encounter[TYPE_HUHURAN] == DONE)
-                go->SetGoState(GO_STATE_ACTIVE);
+            go->SetGoState((m_encounter[TYPE_HUHURAN] == DONE && m_encounter[TYPE_TWINS] != IN_PROGRESS) ? GO_STATE_ACTIVE : GO_STATE_READY);
             break;
         case GO_TWINS_EXIT_DOOR:
             if (m_encounter[TYPE_TWINS] == DONE)
@@ -289,15 +288,24 @@ void instance_temple_of_ahnqiraj::SetData(uint32 type, uint32 data)
         case TYPE_HUHURAN:
             m_encounter[type] = data;
             if (data == DONE)
-                DoUseDoorOrButton(GO_TWINS_ENTER_DOOR);
+            {
+                if (GameObject* door = GetSingleGameObjectFromStorage(GO_TWINS_ENTER_DOOR, true))
+                    door->SetGoState(GO_STATE_ACTIVE);
+            }
             break;
         case TYPE_TWINS:
             // Either of the twins can set data, so return to avoid double changing
-            if (m_encounter[type] ==  data)
+            if (m_encounter[type] == data)
                 return;
 
             m_encounter[type] = data;
-            DoUseDoorOrButton(GO_TWINS_ENTER_DOOR);
+            if (GameObject* door = GetSingleGameObjectFromStorage(GO_TWINS_ENTER_DOOR, true))
+            {
+                if (data == IN_PROGRESS)
+                    door->SetGoState(GO_STATE_READY);
+                else if (data == FAIL || data == DONE)
+                    door->SetGoState(GO_STATE_ACTIVE);
+            }
             if (data == DONE)
                 DoUseDoorOrButton(GO_TWINS_EXIT_DOOR);
             break;

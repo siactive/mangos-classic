@@ -371,6 +371,7 @@ struct boss_kelthuzadAI : public BossAI
         SetCombatMovement(true);
         m_creature->GetMotionMaster()->MoveChase(m_creature->GetVictim());
 
+        SetActionReadyStatus(KELTHUZAD_PHASE_GUARDIANS, true);
         AddInitialCooldowns();
     }
 
@@ -408,9 +409,9 @@ struct boss_kelthuzadAI : public BossAI
     {
         switch (spellInfo->Id)
         {
-            case SPELL_CHAINS_OF_KELTHUZAD: DoScriptText(urand(0, 1) ? SAY_CHAIN1 : SAY_CHAIN2, m_creature); break;
-            case SPELL_FROST_BLAST: if (urand(0, 1)) DoScriptText(SAY_FROST_BLAST, m_creature); break;
-            case SPELL_MANA_DETONATION: if (urand(0, 1)) DoScriptText(SAY_SPECIAL1_MANA_DET, m_creature); break;
+            case SPELL_CHAINS_OF_KELTHUZAD: DoBroadcastText(urand(0, 1) ? SAY_CHAIN1 : SAY_CHAIN2, m_creature); break;
+            case SPELL_FROST_BLAST: if (urand(0, 1)) DoBroadcastText(SAY_FROST_BLAST, m_creature); break;
+            case SPELL_MANA_DETONATION: if (urand(0, 1)) DoBroadcastText(SAY_SPECIAL1_MANA_DET, m_creature); break;
         }
     }
 
@@ -422,7 +423,7 @@ struct boss_kelthuzadAI : public BossAI
         m_creature->CastSpell(nullptr, SPELL_GUARDIAN_INIT, TRIGGERED_OLD_TRIGGERED);
 
         if (Creature* lichKing = m_instance->GetSingleCreatureFromStorage(NPC_THE_LICHKING))
-            DoScriptText(SAY_ANSWER_REQUEST, lichKing);
+            DoBroadcastText(SAY_ANSWER_REQUEST, lichKing);
 
         m_instance->DoUseDoorOrButton(GO_KELTHUZAD_WINDOW_1);
         m_instance->DoUseDoorOrButton(GO_KELTHUZAD_WINDOW_2);
@@ -440,7 +441,7 @@ struct boss_kelthuzadAI : public BossAI
                 if (m_creature->GetHealthPercent() < 40.0f)
                 {
                     ResetTimer(KELTHUZAD_LICH_KING_ANSWER, 4000);
-                    DoScriptText(SAY_REQUEST_AID, m_creature);
+                    DoBroadcastText(SAY_REQUEST_AID, m_creature);
                     DisableCombatAction(action);
                 }
                 return;
