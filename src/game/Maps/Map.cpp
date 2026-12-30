@@ -938,6 +938,27 @@ void Map::Update(const uint32& t_diff)
 
     bool shouldUpdateBots = urand(0, (uint32)(botUpdateChance * 100)) < 100;
 
+    static std::atomic<uint32> s_continentBgSlice[2]{};
+    uint32 const bgSlice = (GetId() < 2)
+        ? s_continentBgSlice[GetId()].fetch_add(1u, std::memory_order_relaxed)
+        : 0u;
+    uint32 const rawBgStride = static_cast<uint32>(avgDiff * 0.26f);
+    static constexpr uint32 kCoprimeStrides[] = { 11u, 13u, 17u, 19u, 23u, 29u, 31u, 37u };
+    uint32 bgStride = 37u;
+    for (uint32 candidateStride : kCoprimeStrides)
+    {
+        if (candidateStride >= rawBgStride)
+        {
+            bgStride = candidateStride;
+            break;
+        }
+    }
+    auto shouldUpdateBackgroundBot = [bgSlice, bgStride](Player const* p) -> bool
+    {
+        uint32 const key = p->GetGroup() ? p->GetGroup()->GetId() : p->GetGUIDLow();
+        return ((key + bgSlice) % bgStride) == 0u;
+    };
+
     float const activeRange = sPlayerbotAIConfig.activeZonePlayerRange;
     float const activeRangeSq = activeRange > 0.0f ? (activeRange * activeRange) : 0.0f;
     std::vector<std::pair<float, float>> realPlayerCoords;
@@ -977,8 +998,8 @@ void Map::Update(const uint32& t_diff)
             if (plr && plr->IsInWorld())
             {
                 ++tickPlayers;
-                // Determine if the individual bot should update
-                bool shouldUpdateBot = shouldUpdateBots;
+                // Determine if the individual bot should update (staggered group-synchronized slice on continents)
+                bool shouldUpdateBot = IsContinent() ? shouldUpdateBackgroundBot(plr) : shouldUpdateBots;
 
                 // Real players should update always (it will update alt bots)
                 if (!plr->GetPlayerbotAI() || plr->GetPlayerbotAI()->IsRealPlayer())
@@ -988,7 +1009,8 @@ void Map::Update(const uint32& t_diff)
                 }
                 else
                 {
-                    // If there are real players in the map, check if the bot is on a zone with players
+                    // If there are real players in the map, prioritize full-rate updates near real players
+                    // while keeping distant/other-zone bots alive on the staggered background cadence.
                     if (hadRealPlayers)
                     {
                         if (!IsContinent())
@@ -999,6 +1021,7 @@ void Map::Update(const uint32& t_diff)
                         {
                             if (activeRangeSq > 0.0f && !realPlayerCoords.empty())
                             {
+                                shouldUpdateBot = shouldUpdateBackgroundBot(plr);
                                 float const bx = plr->GetPositionX();
                                 float const by = plr->GetPositionY();
                                 for (auto const& [rx, ry] : realPlayerCoords)
@@ -1019,7 +1042,7 @@ void Map::Update(const uint32& t_diff)
                         }
                         else
                         {
-                            shouldUpdateBot = false;
+                            shouldUpdateBot = shouldUpdateBackgroundBot(plr);
                         }
                     }
 
@@ -1273,8 +1296,8 @@ void Map::Update(const uint32& t_diff)
             {
 #ifdef ENABLE_PLAYERBOTS
                 ++tickPlayers;
-                // Determine if the individual bot should update
-                bool shouldUpdateBot = shouldUpdateBots;
+                // Determine if the individual bot should update (staggered group-synchronized slice on continents)
+                bool shouldUpdateBot = IsContinent() ? shouldUpdateBackgroundBot(plr) : shouldUpdateBots;
 
                 // Real players should update always (it will update alt bots)
                 if (!plr->GetPlayerbotAI() || plr->GetPlayerbotAI()->IsRealPlayer())
@@ -1284,7 +1307,8 @@ void Map::Update(const uint32& t_diff)
                 }
                 else
                 {
-                    // If there are real players in the map, check if the bot is on a zone with players
+                    // If there are real players in the map, prioritize full-rate updates near real players
+                    // while keeping distant/other-zone bots alive on the staggered background cadence.
                     if (hadRealPlayers)
                     {
                         if (!IsContinent())
@@ -1295,6 +1319,7 @@ void Map::Update(const uint32& t_diff)
                         {
                             if (activeRangeSq > 0.0f && !realPlayerCoords.empty())
                             {
+                                shouldUpdateBot = shouldUpdateBackgroundBot(plr);
                                 float const bx = plr->GetPositionX();
                                 float const by = plr->GetPositionY();
                                 for (auto const& [rx, ry] : realPlayerCoords)
@@ -1315,7 +1340,7 @@ void Map::Update(const uint32& t_diff)
                         }
                         else
                         {
-                            shouldUpdateBot = false;
+                            shouldUpdateBot = shouldUpdateBackgroundBot(plr);
                         }
                     }
 
