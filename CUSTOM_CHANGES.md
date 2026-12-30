@@ -226,4 +226,12 @@ Paired with `siactive/playerbots@bbc894d9`.
 
 ---
 
+## 4d. Real-Player Continent Background Bot Cadence Fix (`f50f61213`, `local-custom`)
+
+Paired with `siactive/playerbots@2ef4ee32`.
+
+- **Coprime Group-Synchronized Background Continent Slice (`src/game/Maps/Map.cpp`):** Fixed `Map::Update` (`useParallelSense` and serial fallback) where `hadRealPlayers == true` previously hard-set `shouldUpdateBot = false` (`0 Hz`, `minimal = true` forever) for every bot outside `HasActiveZone` on a real player's continent—freezing distant capital AH/mail errands and overworld dungeon squads whenever a real player was logged in on that continent. Added per-continent atomic slice counter `s_continentBgSlice[2]` with load-scaled coprime prime strides (`{11, 13, 17, 19, 23, 29, 31, 37}` around `avgDiff * 0.26f`, `gcd(20, bgStride) == 1`) keyed by `plr->GetGroup() ? plr->GetGroup()->GetId() : plr->GetGUIDLow()`, preserving full `20 Hz` AI within `ActiveZonePlayerRange` (`220y`) of real players, in combat, in battlegrounds, and in dungeons while keeping all background zones and party members advancing smoothly in lockstep without `237ms` burst waves.
+
+---
+
 </details>
