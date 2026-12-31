@@ -48,6 +48,7 @@ Stock CMaNGOS runs bot AI and pathfinding on the same thread that drives the gam
 - **World PvP Town Defense Alerts:** When an enemy player attacks or kills a faction guard or town civilian, the core queues a thread-safe defense alert so nearby bots can rally to defend the town.
 - **Reliable Flight Paths & Local Chat:** Keeps `General`, `LocalDefense`, and `Trade - City` synced properly when taking flight paths or manually joining channels, fixes fast short-hop route starts, prevents cross-map/battleground/opposite-faction Neutral FM flight glitches, and cleans up safely if a transfer fails.
 - **Playerless Dungeon Runtime & Remote Combat Ticks:** Keeps bot AI running smoothly inside dungeons even when no real player is inside, updates creatures fighting distant bots at a configurable interval (`BotRemoteCombatUpdateInterval`), and supports one-way off-mesh cliff/waterfall drops (Wailing Caverns and Maraudon).
+- **Reliable Warsong Gulch Flag Spawns:** Fixes a core dynguid remove-list race and `SpawnManager` timer bug that could leave a WSG base flag missing for 24 hours, blocks same-team/stale flag clicks, fixes the offline flag-carrier respawn typo, and adds a 5-second watchdog so WSG matches can never stall over a missing flag.
 
 ---
 
@@ -231,6 +232,16 @@ Paired with `siactive/playerbots@bbc894d9`.
 Paired with `siactive/playerbots@2ef4ee32`.
 
 - **Coprime Group-Synchronized Background Continent Slice (`src/game/Maps/Map.cpp`):** Fixed `Map::Update` (`useParallelSense` and serial fallback) where `hadRealPlayers == true` previously hard-set `shouldUpdateBot = false` (`0 Hz`, `minimal = true` forever) for every bot outside `HasActiveZone` on a real player's continent—freezing distant capital AH/mail errands and overworld dungeon squads whenever a real player was logged in on that continent. Added per-continent atomic slice counter `s_continentBgSlice[2]` with load-scaled coprime prime strides (`{11, 13, 17, 19, 23, 29, 31, 37}` around `avgDiff * 0.26f`, `gcd(20, bgStride) == 1`) keyed by `plr->GetGroup() ? plr->GetGroup()->GetId() : plr->GetGUIDLow()`, preserving full `20 Hz` AI within `ActiveZonePlayerRange` (`220y`) of real players, in combat, in battlegrounds, and in dungeons while keeping all background zones and party members advancing smoothly in lockstep without `237ms` burst waves.
+
+---
+
+## 4e. Warsong Gulch Dynguid Flag Despawn Race, `SpawnManager` Timer Reset & Offline FC Fix (`342e525da`, `local-custom`)
+
+Paired with `siactive/playerbots@d967aed4`.
+
+- **Remove-List Race in `BattleGround::ChangeBgObjectSpawnState` & `ChangeBgCreatureSpawnState` (`src/game/BattleGround/BattleGround.cpp`, `src/game/Entities/GameObject.h`):** Treated objects already in `map->IsInRemoveList(obj)` as absent so respawn requests route through `SpawnManager::RespawnGameObject` / `RespawnCreature` instead of calling `Respawn()` on a doomed dynguid object about to be deleted at `World.cpp:1722` (which previously left dynguid WSG flags `90000`/`90001` stuck despawned for 24 hours while `m_activeEvents` remained active); also added `GameObject::SetForcedDespawn(bool forced = true)` and cleared `m_forcedDespawn` on immediate respawn of a live `GO_JUST_DEACTIVATED` object.
+- **`SpawnManager` Zero-Delay Reset & Deferred List Scan (`src/game/Maps/SpawnManager.cpp`):** Updated `RespawnGameObject` and `RespawnCreature` to always reset `spawnInfo.SetRespawnTime(now + respawnDelay)` even when `respawnDelay == 0` (so a same-tick `ConstructForMap` deferral retries on the next tick instead of staying at `+86400s`) and to scan `m_deferredSpawns` alongside `m_spawns`.
+- **WSG Flag Click Validation, Offline FC Respawn & 5s Self-Heal Watchdog (`src/game/Entities/GameObject.cpp`, `src/game/BattleGround/BattleGroundWS.{h,cpp}`):** Added `GAMEOBJECT_TYPE_FLAGSTAND` / `GAMEOBJECT_TYPE_FLAGDROP` guards in `GameObject::CanUseNow` requiring `GO_READY`, `!IsInRemoveList`, and opposing-team base flag clicks; made `ProcessFlagPickUpFromBase` / `ProcessDroppedFlagActions` return `bool` so `BattleGroundWS::HandleEvent` only deactivates the GO when accepted (stripping phantom carrier auras on rejected/duplicate clicks when not the actual carrier); fixed `BattleGroundWS::RemovePlayer` offline FC respawn (`GetTeamIdByTeamIndex(data.second)` instead of `data.first`); and added a 5-second watchdog in `BattleGroundWS::Update` that respawns any missing/deactivated base flag whenever logically `ON_BASE && !m_flagOnRespawn && !IsFlagPickedUp && IsActiveEvent`.
 
 ---
 
