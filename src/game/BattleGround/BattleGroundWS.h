@@ -237,8 +237,8 @@ class BattleGroundWS : public BattleGround
         void RespawnFlagAtBase(Team team, bool wasCaptured);
         void RespawnDroppedFlag(Team team);
 
-        void ProcessFlagPickUpFromBase(Player* player, Team attackerTeam);
-        void ProcessDroppedFlagActions(Player* player, GameObject* target);
+        bool ProcessFlagPickUpFromBase(Player* player, Team attackerTeam);
+        bool ProcessDroppedFlagActions(Player* player, GameObject* target);
 
         // process score
         void ProcessPlayerFlagScoreEvent(Player* source);
@@ -249,6 +249,7 @@ class BattleGroundWS : public BattleGround
         bool m_flagOnRespawn[PVP_TEAM_COUNT];
         uint32 m_flagsTimer[PVP_TEAM_COUNT];
         uint32 m_flagsDropTimer[PVP_TEAM_COUNT];
+        uint32 m_flagWatchdogTimer;
 
         uint32 m_reputationCapture;
         uint32 m_honorWinKills;

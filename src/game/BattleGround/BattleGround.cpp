@@ -1659,7 +1659,7 @@ void BattleGround::ChangeBgObjectSpawnState(uint32 dbGuid, uint32 respawntime)
     Map* map = GetBgMap();
 
     GameObject* obj = map->GetGameObject(dbGuid);
-    if (!obj)
+    if (!obj || map->IsInRemoveList(obj))
     {
         map->GetSpawnManager().RespawnGameObject(dbGuid, respawntime);
         return;
@@ -1668,6 +1668,7 @@ void BattleGround::ChangeBgObjectSpawnState(uint32 dbGuid, uint32 respawntime)
     if (respawntime == 0)
     {
         // we need to change state from GO_JUST_DEACTIVATED to GO_READY in case battleground is starting again
+        obj->SetForcedDespawn(false);
         if (obj->GetLootState() == GO_JUST_DEACTIVATED)
             obj->SetLootState(GO_READY);
         obj->Respawn();
@@ -1698,7 +1699,7 @@ void BattleGround::ChangeBgCreatureSpawnState(uint32 dbGuid, uint32 respawntime)
     Map* map = GetBgMap();
 
     Creature* obj = map->GetCreature(dbGuid);
-    if (!obj)
+    if (!obj || map->IsInRemoveList(obj))
     {
         map->GetSpawnManager().RespawnCreature(dbGuid, respawntime);
         return;

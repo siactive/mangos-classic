@@ -789,7 +789,7 @@ class GameObject : public WorldObject
         bool IsSpawnedByDefault() const { return m_spawnedByDefault; }
         uint32 GetRespawnDelay() const override { return m_respawnDelay; }
         void SetRespawnDelay(uint32 delay, bool once = false) { m_respawnDelay = delay; m_respawnOverriden = true; m_respawnOverrideOnce = once; }
-        void SetForcedDespawn() { m_forcedDespawn = true; };
+        void SetForcedDespawn(bool forced = true) { m_forcedDespawn = forced; }
         void SetChestDespawn();
         void Refresh();
         void Delete();

@@ -130,53 +130,59 @@ void SpawnManager::AddGameObject(uint32 dbguid)
 void SpawnManager::RespawnCreature(uint32 dbguid, uint32 respawnDelay)
 {
     bool found = false;
-    auto itr = m_spawns.begin();
-    for (; itr != m_spawns.end(); )
+    auto checkList = [&](std::vector<SpawnInfo>& list, bool canConstructNow)
     {
-        auto& spawnInfo = *itr;
-        if (!spawnInfo.IsUsed() && spawnInfo.GetDbGuid() == dbguid && spawnInfo.GetHighGuid() == HIGHGUID_UNIT)
+        for (auto itr = list.begin(); itr != list.end(); ++itr)
         {
-            found = true;
-            m_map.GetPersistentState()->SaveCreatureRespawnTime(dbguid, time(nullptr) + respawnDelay);
-            if (respawnDelay > 0)
+            auto& spawnInfo = *itr;
+            if (!spawnInfo.IsUsed() && spawnInfo.GetDbGuid() == dbguid && spawnInfo.GetHighGuid() == HIGHGUID_UNIT)
+            {
+                found = true;
+                m_map.GetPersistentState()->SaveCreatureRespawnTime(dbguid, time(nullptr) + respawnDelay);
                 spawnInfo.SetRespawnTime(m_map.GetCurrentClockTime() + std::chrono::seconds(respawnDelay));
-            break;
+                if (canConstructNow && respawnDelay == 0)
+                    spawnInfo.ConstructForMap(m_map);
+                return;
+            }
         }
-        ++itr;
-    }
+    };
+    checkList(m_spawns, !m_updated);
+    if (!found)
+        checkList(m_deferredSpawns, false);
     if (!found)
     {
         m_map.GetPersistentState()->SaveCreatureRespawnTime(dbguid, time(nullptr) + respawnDelay);
         AddCreature(dbguid);
     }
-    else if (respawnDelay == 0)
-        (*itr).ConstructForMap(m_map);
 }
 
 void SpawnManager::RespawnGameObject(uint32 dbguid, uint32 respawnDelay)
 {
     bool found = false;
-    auto itr = m_spawns.begin();
-    for (; itr != m_spawns.end(); )
+    auto checkList = [&](std::vector<SpawnInfo>& list, bool canConstructNow)
     {
-        auto& spawnInfo = *itr;
-        if (!spawnInfo.IsUsed() && spawnInfo.GetDbGuid() == dbguid && spawnInfo.GetHighGuid() == HIGHGUID_GAMEOBJECT)
+        for (auto itr = list.begin(); itr != list.end(); ++itr)
         {
-            found = true;
-            m_map.GetPersistentState()->SaveGORespawnTime(dbguid, time(nullptr) + respawnDelay);
-            if (respawnDelay > 0)
+            auto& spawnInfo = *itr;
+            if (!spawnInfo.IsUsed() && spawnInfo.GetDbGuid() == dbguid && spawnInfo.GetHighGuid() == HIGHGUID_GAMEOBJECT)
+            {
+                found = true;
+                m_map.GetPersistentState()->SaveGORespawnTime(dbguid, time(nullptr) + respawnDelay);
                 spawnInfo.SetRespawnTime(m_map.GetCurrentClockTime() + std::chrono::seconds(respawnDelay));
-            break;
+                if (canConstructNow && respawnDelay == 0)
+                    spawnInfo.ConstructForMap(m_map);
+                return;
+            }
         }
-        ++itr;
-    }
+    };
+    checkList(m_spawns, !m_updated);
+    if (!found)
+        checkList(m_deferredSpawns, false);
     if (!found)
     {
         m_map.GetPersistentState()->SaveGORespawnTime(dbguid, time(nullptr) + respawnDelay);
         AddGameObject(dbguid);
     }
-    else if (respawnDelay == 0)
-        (*itr).ConstructForMap(m_map);
 }
 
 void SpawnManager::RemoveSpawns(std::vector<uint32> const& creatureDbGuids, std::vector<uint32> const& goDbGuids)

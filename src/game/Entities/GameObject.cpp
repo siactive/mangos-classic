@@ -36,6 +36,7 @@
 #include "Maps/MapPersistentStateMgr.h"
 #include "BattleGround/BattleGround.h"
 #include "BattleGround/BattleGroundAV.h"
+#include "BattleGround/BattleGroundWS.h"
 #include "OutdoorPvP/OutdoorPvP.h"
 #include "Util/Util.h"
 #include "AI/ScriptDevAI/ScriptDevAIMgr.h"
@@ -1508,6 +1509,28 @@ bool GameObject::CanUseNow(Player const* player) const
                     !static_cast<BattleGroundAV*>(bg)->CanPlayerDisarmBeacon(GetEntry(), player->GetTeam()))
                     return false;
             }
+            break;
+        }
+        case GAMEOBJECT_TYPE_FLAGSTAND:
+        {
+            if (GetLootState() != GO_READY || GetMap()->IsInRemoveList(const_cast<GameObject*>(this)))
+                return false;
+
+            if (BattleGround* bg = player->GetBattleGround())
+            {
+                if (bg->GetTypeId() == BATTLEGROUND_WS)
+                {
+                    if ((GetEntry() == GO_WS_SILVERWING_FLAG && player->GetTeam() == ALLIANCE) ||
+                        (GetEntry() == GO_WS_WARSONG_FLAG && player->GetTeam() == HORDE))
+                        return false;
+                }
+            }
+            break;
+        }
+        case GAMEOBJECT_TYPE_FLAGDROP:
+        {
+            if (GetLootState() != GO_READY || GetMap()->IsInRemoveList(const_cast<GameObject*>(this)))
+                return false;
             break;
         }
     }

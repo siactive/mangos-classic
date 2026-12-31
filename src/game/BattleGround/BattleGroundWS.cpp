@@ -25,7 +25,7 @@
 #include "BattleGroundMgr.h"
 #include "Server/WorldPacket.h"
 
-BattleGroundWS::BattleGroundWS() : m_reputationCapture(0), m_honorWinKills(0), m_honorEndKills(0)
+BattleGroundWS::BattleGroundWS() : m_flagWatchdogTimer(5000), m_reputationCapture(0), m_honorWinKills(0), m_honorEndKills(0)
 {
     // set battleground start message ids
     m_startMessageIds[BG_STARTING_EVENT_FIRST]  = 0;
@@ -69,6 +69,32 @@ void BattleGroundWS::Update(uint32 diff)
                 m_flagsDropTimer[i] -= diff;
         }
     }
+
+    // Watchdog: self-heal any base flag that is logically ON_BASE but missing/deactivated on the map
+    if (m_flagWatchdogTimer <= diff)
+    {
+        m_flagWatchdogTimer = 5000;
+        for (uint8 i = 0; i < PVP_TEAM_COUNT; ++i)
+        {
+            if (!m_flagOnRespawn[i] &&
+                !IsFlagPickedUp(i) &&
+                GetBgMap()->GetVariableManager().GetVariable(wsFlagPickedUp[i]) == BG_WS_FLAG_STATE_ON_BASE &&
+                IsActiveEvent(i, 0))
+            {
+                if (uint32 flagDbGuid = GetSingleGameObjectGuid(i, 0))
+                {
+                    GameObject* flagGo = GetBgMap()->GetGameObject(flagDbGuid);
+                    if (!flagGo || !flagGo->IsSpawned() || flagGo->GetLootState() != GO_READY || GetBgMap()->IsInRemoveList(flagGo))
+                    {
+                        sLog.outError("BattleGroundWS: Base flag for teamIdx %u (dbGuid %u) missing while ON_BASE; forcing respawn.", i, flagDbGuid);
+                        ChangeBgObjectSpawnState(flagDbGuid, RESPAWN_IMMEDIATELY);
+                    }
+                }
+            }
+        }
+    }
+    else
+        m_flagWatchdogTimer -= diff;
 }
 
 void BattleGroundWS::StartingEventOpenDoors()
@@ -252,13 +278,13 @@ void BattleGroundWS::HandlePlayerDroppedFlag(Player* player)
 }
 
 // Function that handles the flag pick up from the base
-void BattleGroundWS::ProcessFlagPickUpFromBase(Player* player, Team attackerTeam)
+bool BattleGroundWS::ProcessFlagPickUpFromBase(Player* player, Team attackerTeam)
 {
     PvpTeamIndex teamIdx = GetTeamIndexByTeamId(attackerTeam);
     PvpTeamIndex otherTeamIdx = GetOtherTeamIndex(teamIdx);
 
     if (GetBgMap()->GetVariableManager().GetVariable(wsFlagPickedUp[otherTeamIdx]) != BG_WS_FLAG_STATE_ON_BASE || m_flagOnRespawn[otherTeamIdx])
-        return;
+        return false;
 
     DEBUG_LOG("BattleGroundWS: Team %u has taken the enemy flag.", attackerTeam);
 
@@ -272,10 +298,11 @@ void BattleGroundWS::ProcessFlagPickUpFromBase(Player* player, Team attackerTeam
     PlaySoundToAll(wsgFlagData[otherTeamIdx][BG_WS_FLAG_ACTION_PICKEDUP].soundId);
     SendMessageToAll(wsgFlagData[otherTeamIdx][BG_WS_FLAG_ACTION_PICKEDUP].messageId, wsgFlagData[teamIdx][BG_WS_FLAG_ACTION_PICKEDUP].chatType, player);
     player->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_PVP_ACTIVE_CANCELS);
+    return true;
 }
 
 // Function that handles the click action on the dropped flag
-void BattleGroundWS::ProcessDroppedFlagActions(Player* player, GameObject* target)
+bool BattleGroundWS::ProcessDroppedFlagActions(Player* player, GameObject* target)
 {
     Team team = player->GetTeam();
     PvpTeamIndex teamIdx = GetTeamIndexByTeamId(team);
@@ -287,7 +314,7 @@ void BattleGroundWS::ProcessDroppedFlagActions(Player* player, GameObject* targe
     if (wsDroppedFlagId[teamIdx] == target->GetEntry())
     {
         if (GetBgMap()->GetVariableManager().GetVariable(wsFlagPickedUp[teamIdx]) != BG_WS_FLAG_STATE_ON_GROUND)
-            return;
+            return false;
 
         DEBUG_LOG("BattleGroundWS: Team %u has returned the dropped flag %u.", player->GetTeam(), target->GetEntry());
 
@@ -307,7 +334,7 @@ void BattleGroundWS::ProcessDroppedFlagActions(Player* player, GameObject* targe
     else if (wsDroppedFlagId[otherTeamIdx] == target->GetEntry())
     {
         if (GetBgMap()->GetVariableManager().GetVariable(wsFlagPickedUp[otherTeamIdx]) != BG_WS_FLAG_STATE_ON_GROUND)
-            return;
+            return false;
 
         DEBUG_LOG("BattleGroundWS: Team %u has recaptured the dropped flag %u.", player->GetTeam(), target->GetEntry());
 
@@ -325,7 +352,12 @@ void BattleGroundWS::ProcessDroppedFlagActions(Player* player, GameObject* targe
     }
 
     if (actionId != BG_WS_FLAG_ACTION_NONE)
+    {
         player->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_PVP_ACTIVE_CANCELS);
+        return true;
+    }
+
+    return false;
 }
 
 // Handle flag click event
@@ -338,8 +370,12 @@ void BattleGroundWS::HandlePlayerClickedOnFlag(Player* player, GameObject* goTar
     switch (goTarget->GetEntry())
     {
         case GO_WS_SILVERWING_FLAG:
+            if (player->GetTeam() == HORDE)
+                ProcessFlagPickUpFromBase(player, player->GetTeam());
+            break;
         case GO_WS_WARSONG_FLAG:
-            ProcessFlagPickUpFromBase(player, player->GetTeam());
+            if (player->GetTeam() == ALLIANCE)
+                ProcessFlagPickUpFromBase(player, player->GetTeam());
             break;
     }
 }
@@ -371,7 +407,7 @@ void BattleGroundWS::RemovePlayer(Player* player, ObjectGuid guid)
                 sLog.outError("BattleGroundWS: Removing offline player who unexpectendly carries the flag!");
 
                 ClearFlagCarrier(data.second);
-                RespawnFlagAtBase(data.first, false);
+                RespawnFlagAtBase(GetTeamIdByTeamIndex(data.second), false);
             }
             else
                 HandlePlayerDroppedFlag(player);
@@ -457,10 +493,11 @@ bool BattleGroundWS::HandleEvent(uint32 eventId, Object* source, Object* target)
             if (wsDroppedFlagId[teamIdx] != go->GetEntry())
                 return true;
 
-            ProcessDroppedFlagActions(srcPlayer, go);
-
-            // when clicked the flag despawns
-            go->SetLootState(GO_JUST_DEACTIVATED);
+            if (ProcessDroppedFlagActions(srcPlayer, go))
+            {
+                // when clicked the flag despawns
+                go->SetLootState(GO_JUST_DEACTIVATED);
+            }
             break;
         }
         case WS_EVENT_ALLIANCE_FLAG_PICKUP:
@@ -475,13 +512,35 @@ bool BattleGroundWS::HandleEvent(uint32 eventId, Object* source, Object* target)
 
             Player* srcPlayer = static_cast<Player*>(source);
 
+            bool accepted = false;
             if (go->GetGoType() == GAMEOBJECT_TYPE_FLAGDROP)
-                ProcessDroppedFlagActions(srcPlayer, go);
-            else
-                HandlePlayerClickedOnFlag(srcPlayer, go);
+            {
+                accepted = ProcessDroppedFlagActions(srcPlayer, go);
+            }
+            else if (GetStatus() == STATUS_IN_PROGRESS &&
+                     ((go->GetEntry() == GO_WS_SILVERWING_FLAG && srcPlayer->GetTeam() == HORDE) ||
+                      (go->GetEntry() == GO_WS_WARSONG_FLAG && srcPlayer->GetTeam() == ALLIANCE)))
+            {
+                accepted = ProcessFlagPickUpFromBase(srcPlayer, srcPlayer->GetTeam());
+            }
 
-            // when clicked the flag despawns
-            go->SetLootState(GO_JUST_DEACTIVATED);
+            if (accepted)
+            {
+                // when clicked the flag despawns
+                go->SetLootState(GO_JUST_DEACTIVATED);
+            }
+            else
+            {
+                // Strip any flag aura applied by a rejected/duplicate click so no phantom carrier aura remains
+                PvpTeamIndex const flagTeamIdx = (eventId == WS_EVENT_ALLIANCE_FLAG_PICKUP) ? TEAM_INDEX_ALLIANCE : TEAM_INDEX_HORDE;
+                if (GetFlagCarrierGuid(flagTeamIdx) != srcPlayer->GetObjectGuid())
+                {
+                    uint32 const flagSpell = (eventId == WS_EVENT_ALLIANCE_FLAG_PICKUP)
+                        ? BG_WS_SPELL_SILVERWING_FLAG
+                        : BG_WS_SPELL_WARSONG_FLAG;
+                    srcPlayer->RemoveAurasDueToSpell(flagSpell);
+                }
+            }
             break;
         }
     }
@@ -523,6 +582,7 @@ void BattleGroundWS::Reset()
         m_flagsDropTimer[i] = 0;
         m_flagsTimer[i]     = 0;
     }
+    m_flagWatchdogTimer = 5000;
 
     bool isBgWeekend = BattleGroundMgr::IsBgWeekend(GetTypeId());
     m_reputationCapture = (isBgWeekend) ? BG_WS_WEEKEND_FLAG_CAPTURE_REPUTATION : BG_WS_NORMAL_FLAG_CAPTURE_REPUTATION;
