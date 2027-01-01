@@ -33,6 +33,7 @@ Stock CMaNGOS runs bot AI and pathfinding on the same thread that drives the gam
 | Production Baseline (`57m23s`) | ~1,921–1,929 | 82.33 ms / 86 ms | 1,877 ms / 1,877 ms | Single-threaded bot AI + sync Detour probes (`1,775 ms` max `getFullPath`) |
 | Phase 1+2 (`2h08m`) | ~1,943–1,965 (peak 1,973) | 81.4 ms / 87 ms | 200 ms / 200 ms | Async Detour (`BotAsyncTaskPool`, 0 drops over 405,449 jobs), `getFullPath` max `75.78 ms`, 0 crashes |
 | Phase 1+2 + Option 1B (`1h19m`, concurrent w/ live prod) | ~1,619–1,628 | **55.58 ms / 57 ms** | **139 ms / 139 ms** | 8 sense + 6 async threads; compressed ~110.6 ms EK AI CPU down to ~51.8 ms main-thread wall (`senseWall` 8.52 ms), 0 crashes |
+| Phase M0A (`1h30m`, concurrent w/ live prod) | ~2,115 | **38.03 ms EK / 27.88 ms Kal** | **71.63 ms EK / 57.79 ms Kal** | Flyweight factories + tick value cache + `m_isBot` + 82-trigger consolidation; RAM flatlined at `5.74 GiB` (vs prod `12.89 GB` @ 256m), `sense.wall` `5.77 ms` (`-40.6%`), `def` `0.20 ms` (`-96.7%`), 0 crashes |
 
 ### Windows Hybrid CPU Hosting Note (Intel 12th–14th Gen / Core Ultra P+E Cores)
 
@@ -262,6 +263,14 @@ Paired with `siactive/playerbots@d967aed4`.
 ## 4f. Windows Console QuickEdit Freeze-Proofing (`b467cdbb4`, `local-custom`)
 
 - **Disable QuickEdit Mode at Interactive Startup (`src/mangosd/Main.cpp`):** Clears `ENABLE_QUICK_EDIT_MODE` (with `ENABLE_EXTENDED_FLAGS`) on `STD_INPUT_HANDLE` under `#ifdef _WIN32` after service-mode argument dispatch so accidental clicks inside the `mangosd.exe` console window cannot enter Windows `"Select"` selection mode and block `Log::outBasic` (`stdout`) / `WorldRunnable`. Gracefully no-ops when `stdin` is redirected or running without a console.
+
+---
+
+## 4g. Phase M0A: Fast `Player::m_isBot` Flag (`eaad267e6`, `local-custom`)
+
+Paired with `siactive/playerbots@745ed977` (verified via 90-minute concurrent soak in `mt-test`: 0 crashes/asserts, `CLEAN_SHUTDOWN`, RAM flatlined at `5.74 GiB` vs prod `12.89 GB`, EK avg `38.03 ms` vs concurrent prod `48.7 ms`).
+
+- **Replace `"disconnected/bot"` String Checks With Inline `m_isBot` (`src/game/Entities/Player.{h,cpp}`, `src/game/Server/WorldSession.cpp`):** Replaced hot-path `Player::isRealPlayer()` `GetRemoteAddress() != "disconnected/bot"` string allocations/comparisons with an inline `bool m_isBot` member initialized in `Player::Player` and kept synchronized across `SetSession`, `WorldSession::SetPlayer`, `SetOffline`, reconnect (`m_requestSocket`), and `LogoutPlayer` kick.
 
 ---
 
