@@ -142,6 +142,18 @@ int main(int argc, char* argv[])
                 break;
         }
     }
+
+    // Disable Windows Console QuickEdit Mode so clicking inside the mangosd console window
+    // cannot enter "Select" mode and stall stdout / WorldRunnable.
+    if (HANDLE hIn = GetStdHandle(STD_INPUT_HANDLE); hIn != INVALID_HANDLE_VALUE && hIn != nullptr)
+    {
+        DWORD consoleMode = 0;
+        if (GetConsoleMode(hIn, &consoleMode))
+        {
+            consoleMode = (consoleMode & ~ENABLE_QUICK_EDIT_MODE) | ENABLE_EXTENDED_FLAGS;
+            SetConsoleMode(hIn, consoleMode);
+        }
+    }
 #endif
 
     if (!sConfig.SetSource(configFile, "Mangosd_"))
