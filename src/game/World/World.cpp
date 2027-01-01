@@ -79,7 +79,6 @@
 #endif
 
 #ifdef ENABLE_PLAYERBOTS
-#include "ahbot/AhBot.h"
 #include "playerbot/BotAsyncTaskPool.h"
 #include "playerbot/BotSenseTaskPool.h"
 #include "playerbot/PlayerbotAIConfig.h"
@@ -176,7 +175,6 @@ void World::CleanupsBeforeStop()
 #ifdef ENABLE_PLAYERBOTS
     ai::BotSenseTaskPool::Instance().Shutdown();
     ai::BotAsyncTaskPool::Instance().Shutdown();
-    auctionbot.WaitForWorker();
     sRandomPlayerbotMgr.LogoutAllBots();
 #endif
     KickAll(true);                                   // save and kick all players
@@ -1478,9 +1476,6 @@ void World::SetInitialWorldSettings()
 
 #ifdef ENABLE_PLAYERBOTS
     sPlayerbotAIConfig.Initialize();
-#ifndef BUILD_AHBOT
-    auctionbot.Init();
-#endif
 #endif
 
     // Initialize Honor maintenance & standing list after PlayerbotAIConfig so random-bot account caps apply at boot
@@ -1628,14 +1623,6 @@ void World::Update(uint32 diff)
 #endif
 
 #ifdef ENABLE_PLAYERBOTS
-#ifndef BUILD_AHBOT
-    /// <li> Handle AHBot operations
-    if (m_timers[WUPDATE_AHBOT].Passed())
-    {
-        auctionbot.Update();
-        m_timers[WUPDATE_AHBOT].Reset();
-    }
-#endif
     sRandomPlayerbotMgr.UpdateAI(diff);
     sRandomPlayerbotMgr.UpdateSessions(diff);
 #endif
