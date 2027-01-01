@@ -34,6 +34,19 @@ Stock CMaNGOS runs bot AI and pathfinding on the same thread that drives the gam
 | Phase 1+2 (`2h08m`) | ~1,943–1,965 (peak 1,973) | 81.4 ms / 87 ms | 200 ms / 200 ms | Async Detour (`BotAsyncTaskPool`, 0 drops over 405,449 jobs), `getFullPath` max `75.78 ms`, 0 crashes |
 | Phase 1+2 + Option 1B (`1h19m`, concurrent w/ live prod) | ~1,619–1,628 | **55.58 ms / 57 ms** | **139 ms / 139 ms** | 8 sense + 6 async threads; compressed ~110.6 ms EK AI CPU down to ~51.8 ms main-thread wall (`senseWall` 8.52 ms), 0 crashes |
 
+### Windows Hybrid CPU Hosting Note (Intel 12th–14th Gen / Core Ultra P+E Cores)
+
+When `mangosd.exe` runs headless (or in the background without a foreground window) on Windows 11 with a hybrid P-core + E-core CPU, **Intel Thread Director** and the `Balanced` power plan can shunt `mangosd.exe`'s continent-update and `SenseThreads` workers onto slower **Efficiency (E) cores**—and leave them parked there even after switching back to `Ultimate Performance`.
+
+On a live **i7-13700K** soak at **2,244 online bots**, excluding E-cores from `mangosd.exe` immediately cut tick times nearly in half:
+- **Map 0 (Eastern Kingdoms):** `88.77 ms` → **`47.64 ms`** (`-46.3%`, max `220 ms` → `99 ms`, `sense wall` `27.46 ms` → `11.79 ms`)
+- **Map 1 (Kalimdor):** `58.13 ms` → **`35.14 ms`** (`-39.6%`, max `124 ms` → `72 ms`)
+
+**Recommended host setup on hybrid Windows CPUs:**
+- **Process Lasso:** Right-click `mangosd.exe` → **CPU Affinity → Always → No E-cores** (P-cores only, e.g. `0–15` / `0xFFFF` on an 8P+8E CPU), enable **Induce Performance Mode** (so `Ultimate Performance` stays active even when `WoW.exe` is closed), and set **Efficiency Mode → Always Off**.
+- **Built-in Windows / PowerShell (no extra tools):** Pin `mangosd.exe` to your P-core mask after boot (e.g. `(Get-Process mangosd).ProcessorAffinity = 0xFFFF` on 8P/16T) and keep the `High Performance` or `Ultimate Performance` power plan active.
+- **Note on `Avg Diff` when idle:** When no client requesting a 1 ms multimedia timer (like `WoW.exe`) is open, Windows uses `15.6 ms` sleep-timer granularity, so healthy `< 50 ms` ticks may report a flat `60 ms` `Avg Diff` even while `[MapProf]` shows `~47 ms` actual map work.
+
 ---
 
 ## 2. Living World, Progression & Quality of Life
