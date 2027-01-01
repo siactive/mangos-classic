@@ -5,7 +5,7 @@
 
 ## What Makes This Fork Different
 
-- **Built for 2,000+ Concurrent Bots:** Multithreaded navigation, preloaded navmeshes, and parallel bot AI thinking keep a packed Vanilla realm responsive (~15–55 ms server ticks) instead of bogging down under lag spikes.
+- **Built for 2,000+ Concurrent Bots:** Multithreaded navigation, preloaded navmeshes, and parallel bot AI thinking keep a packed Vanilla realm responsive (~15–55 ms server ticks) instead of bogging down under lag spikes. *(**Windows hybrid CPU tip:** On Intel 12th–14th gen / Core Ultra P+E CPUs, pin `mangosd.exe` to **P-cores only** (`No E-cores`) with `Ultimate Performance` active so Windows Thread Director doesn't shunt headless map/sense threads onto slower E-cores—see [CUSTOM_CHANGES.md](CUSTOM_CHANGES.md).)*
 - **True 2005 Alterac Valley (`BattleGround.AV.ClassicMode` `1` / `2`):** Bring back multi-hour War-Machine and Patch 1.5 Alterac Valley battles—complete with Ivus & Lokholar summons and marches, Wing Commanders & Air Strikes, Cavalry Charges, Infantry Ground Assaults, Korrak the Bloodrager at Snowfall, Landmines, Shredders, Syndicate Ryson's Eye, Racial Trophies, anti-exploit boss-room leashing, and live Match 30 profiling.
 - **A Living World With Fair Progression:**
   - **4-Phase Content Unlocks (`ContentPhase`):** Step naturally from Phase 1 (Molten Core / Onyxia / Dire Maul and original Patch 1.4 PvP blues) through Phase 4 (Naxxramas and the Patch 1.11 PvP revamp).
