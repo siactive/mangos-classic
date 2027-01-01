@@ -116,6 +116,16 @@ bool Group::Create(ObjectGuid guid, const char* name)
         m_Id = sObjectMgr.GenerateGroupId();
 
         Player* leader = sObjectMgr.GetPlayer(guid);
+        if (leader)
+        {
+            if (Group* oldInvite = leader->GetGroupInvite())
+            {
+                if (oldInvite == this)
+                    RemoveInvite(leader);
+                else
+                    leader->UninviteFromGroup();
+            }
+        }
 
         Player::ConvertInstancesToGroup(leader, this, guid);
 
@@ -860,6 +870,13 @@ bool Group::_addMember(ObjectGuid guid, const char* name, bool isAssistant, uint
 
     if (player)
     {
+        if (Group* oldInvite = player->GetGroupInvite())
+        {
+            if (oldInvite == this)
+                RemoveInvite(player);
+            else
+                player->UninviteFromGroup();
+        }
         player->SetGroupInvite(nullptr);
         // if player is in group and he is being added to BG raid group, then call SetBattleGroundRaid()
         if (player->GetGroup() && IsBattleGroup())
