@@ -34,6 +34,7 @@ Stock CMaNGOS runs bot AI and pathfinding on the same thread that drives the gam
 | Phase 1+2 (`2h08m`) | ~1,943–1,965 (peak 1,973) | 81.4 ms / 87 ms | 200 ms / 200 ms | Async Detour (`BotAsyncTaskPool`, 0 drops over 405,449 jobs), `getFullPath` max `75.78 ms`, 0 crashes |
 | Phase 1+2 + Option 1B (`1h19m`, concurrent w/ live prod) | ~1,619–1,628 | **55.58 ms / 57 ms** | **139 ms / 139 ms** | 8 sense + 6 async threads; compressed ~110.6 ms EK AI CPU down to ~51.8 ms main-thread wall (`senseWall` 8.52 ms), 0 crashes |
 | Phase M0A (`1h30m`, concurrent w/ live prod) | ~2,115 | **38.03 ms EK / 27.88 ms Kal** | **71.63 ms EK / 57.79 ms Kal** | Flyweight factories + tick value cache + `m_isBot` + 82-trigger consolidation; RAM flatlined at `5.74 GiB` (vs prod `12.89 GB` @ 256m), `sense.wall` `5.77 ms` (`-40.6%`), `def` `0.20 ms` (`-96.7%`), 0 crashes |
+| Milestone M0B (`30m`, standalone) | ~2,258 | **32.49 ms EK / 29.99 ms Kal** | **56.33 ms EK / 54.02 ms Kal** | Clean Vanilla 1.12.1 hard-fork strip (`~-55.8K` C++/.conf LOC + `-1.67M` SQL lines, build `-16%`), `2.616 MB/bot` Priv (`5.91 GB` flatline), bonus `Group.cpp` shutdown UAF caught & fixed (`CLEAN_SHUTDOWN`, 0 dumps) |
 
 ### Windows Hybrid CPU Hosting Note (Intel 12th–14th Gen / Core Ultra P+E Cores)
 
@@ -271,6 +272,15 @@ Paired with `siactive/playerbots@d967aed4`.
 Paired with `siactive/playerbots@745ed977` (verified via 90-minute concurrent soak in `mt-test`: 0 crashes/asserts, `CLEAN_SHUTDOWN`, RAM flatlined at `5.74 GiB` vs prod `12.89 GB`, EK avg `38.03 ms` vs concurrent prod `48.7 ms`).
 
 - **Replace `"disconnected/bot"` String Checks With Inline `m_isBot` (`src/game/Entities/Player.{h,cpp}`, `src/game/Server/WorldSession.cpp`):** Replaced hot-path `Player::isRealPlayer()` `GetRemoteAddress() != "disconnected/bot"` string allocations/comparisons with an inline `bool m_isBot` member initialized in `Player::Player` and kept synchronized across `SetSession`, `WorldSession::SetPlayer`, `SetOffline`, reconnect (`m_requestSocket`), and `LogoutPlayer` kick.
+
+---
+
+## 4h. Milestone M0B Core Cleanup & `Group::m_invitees` Direct-Join UAF Fix (`49d2f1da7`, `142cba437`, `local-custom`)
+
+Paired with `siactive/playerbots@a104d710` (verified via 30-minute parity soak at `2,258` bots + 5-minute clean-shutdown verification at `2,297` bots: `CLEAN_SHUTDOWN`, `0` crash dumps, `0` warnings).
+
+- **Remove Bundled PlayerBots `ahbot` Core Hooks (`49d2f1da7`, `src/game/World/World.cpp`, `src/game/Chat/Chat.{h,cpp}`, `src/mangosd/CMakeLists.txt`):** Removed bundled PlayerBots `ahbot` includes, update/shutdown hooks, `.ahbot` chat wiring, and post-build config copy (`-22` lines), preserving core `#ifdef BUILD_AHBOT` `AuctionHouseBot` intact while safely ignoring any `ahbot.conf` on disk.
+- **`Group::_addMember` / `Group::Create` Dangling `m_invitees` UAF Fix (`142cba437`, `src/game/Groups/Group.cpp`):** Fixed a pre-existing shutdown/disband `0xC0000005` UAF in `ObjectMgr::~ObjectMgr() -> Group::~Group() -> Group::RemoveAllInvites()` where `Group::_addMember()` called `player->SetGroupInvite(nullptr)` without removing `player` from `oldInvite->m_invitees` on direct group joins (e.g., BG raid groups or LFM `Group::Create`/`AddMember`), causing `LogoutPlayer()`'s `UninviteFromGroup()` to skip unlinking and leave a dangling `Player*` in `oldInvite->m_invitees`. Now cleanly unlinks `player` via `RemoveInvite(player)` (when `oldInvite == this`) or `player->UninviteFromGroup()` (when `oldInvite != this`) in `_addMember`, and unlinks `leader`'s stale `oldInvite` in `Group::Create` *before* `CharacterDatabase.BeginTransaction()` so `Disband(true)` cannot trigger nested-transaction asserts.
 
 ---
 
