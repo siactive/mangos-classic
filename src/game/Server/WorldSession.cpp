@@ -140,6 +140,11 @@ void WorldSession::SetOffline()
         m_socket = nullptr;
     }
 
+#ifdef ENABLE_PLAYERBOTS
+    if (_player)
+        _player->SetIsBot(true);
+#endif
+
     m_sessionState = WORLD_SESSION_STATE_OFFLINE;
 }
 
@@ -184,7 +189,12 @@ void WorldSession::SetPlayer(Player* plr, uint32 playerGuid)
 {
     _player = plr;
     if (plr)
+    {
         m_GUIDLow = playerGuid;
+#ifdef ENABLE_PLAYERBOTS
+        plr->SetIsBot(!HasClient());
+#endif
+    }
     m_anticheat->NewPlayer();
 }
 
@@ -456,6 +466,10 @@ bool WorldSession::Update(uint32 diff)
 
                 m_socket = m_requestSocket;
                 m_requestSocket = nullptr;
+#ifdef ENABLE_PLAYERBOTS
+                if (_player)
+                    _player->SetIsBot(!HasClient());
+#endif
                 sLog.outDetail("New Session key %s", m_socket->GetSessionKey().AsHexStr());
             }
             
@@ -790,6 +804,10 @@ void WorldSession::LogoutPlayer()
             m_socket->Close();
             m_socket = nullptr;
         }
+#ifdef ENABLE_PLAYERBOTS
+        if (_player)
+            _player->SetIsBot(true);
+#endif
         m_kickSession = false;
     }
 }

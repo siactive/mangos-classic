@@ -477,6 +477,7 @@ Player::Player(WorldSession* session): Unit(), m_taxiTracker(*this), m_mover(thi
 #ifdef ENABLE_PLAYERBOTS
     m_playerbotAI = nullptr;
     m_playerbotMgr = nullptr;
+    m_isBot = !session || !session->HasClient();
 #endif
 
     m_speakTime = 0;

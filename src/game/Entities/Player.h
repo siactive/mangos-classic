@@ -1636,7 +1636,13 @@ class Player : public Unit
         void RemovedInsignia(Player* looterPlr);
 
         WorldSession* GetSession() const { return m_session; }
-        void SetSession(WorldSession* s) { m_session = s; }
+        void SetSession(WorldSession* s)
+        {
+            m_session = s;
+#ifdef ENABLE_PLAYERBOTS
+            m_isBot = !s || !s->HasClient();
+#endif
+        }
 
         void BuildCreateUpdateBlockForPlayer(UpdateData& data, Player* target) const override;
         void DestroyForPlayer(Player* target) const override;
@@ -2244,7 +2250,8 @@ class Player : public Unit
         void RemovePlayerbotMgr();
         PlayerbotMgr* GetPlayerbotMgr() const { return m_playerbotMgr.get(); }
         void SetBotDeathTimer() { m_deathTimer = 0; }
-        bool isRealPlayer() const { return m_session && (m_session->GetRemoteAddress() != "disconnected/bot"); }
+        void SetIsBot(bool isBot) { m_isBot = isBot; }
+        bool isRealPlayer() const { return !m_isBot; }
 #endif
 
         void SendLootError(ObjectGuid guid, LootError error) const;
@@ -2561,6 +2568,7 @@ class Player : public Unit
 #ifdef ENABLE_PLAYERBOTS
         std::unique_ptr<PlayerbotAI> m_playerbotAI;
         std::unique_ptr<PlayerbotMgr> m_playerbotMgr;
+        bool m_isBot = true;
 #endif
 
         // Homebind coordinates
