@@ -97,6 +97,7 @@ Dozens of stock ScriptDevAI crashes, soft-locks, missing spawns, and broken boss
 - **MySQL Client Upgrade (`8.4.0.0 → 8.4.13.1 LTS`):** Eliminates the upstream MySQL Bug `#37202066` prepared-statement memory leak that was leaking ~350 MB over 20 minutes on busy servers.
 - **Crash Fixes:** Resolved the logout/group-invite use-after-free crash (`Group::m_invitees`), the charmed `PlayerAI`/`UnitAI` mid-cast self-destruction crash, the `GameObject::SetFakeCaster` spell-cancel crash (e.g., trap casts after a temporary caster leaves), and `World::CleanupsBeforeStop` shutdown races.
 - **Gameplay & Log Hygiene:** Fixed stale `Mail::has_items = 1` flags on gold-only/emptied mail, cleaned up orphaned `item_loot` rows on buyback purge/delete, hardened Guild Charter petition checks, restored SFK *Haunting Spirits* (`7057`) summons, prevented blank Paladin *Judgement* casts (`20271`), stopped non-trap unlock abuse on trap GameObjects, fixed `npc_garments_of_questsAI` escort spam, fixed *Defias Overseer* summon path errors, added missing continent/Hyjal graveyards, and added `shared_mutex` locks to Guild and Group maps.
+- **Windows Console Freeze-Proofing (`src/mangosd/Main.cpp`):** Automatically disables Windows Console QuickEdit Mode on startup so accidental clicks inside the `mangosd.exe` console window cannot enter `"Select"` mode and stall `stdout` / `WorldRunnable`.
 
 ---
 
@@ -255,6 +256,12 @@ Paired with `siactive/playerbots@d967aed4`.
 - **Remove-List Race in `BattleGround::ChangeBgObjectSpawnState` & `ChangeBgCreatureSpawnState` (`src/game/BattleGround/BattleGround.cpp`, `src/game/Entities/GameObject.h`):** Treated objects already in `map->IsInRemoveList(obj)` as absent so respawn requests route through `SpawnManager::RespawnGameObject` / `RespawnCreature` instead of calling `Respawn()` on a doomed dynguid object about to be deleted at `World.cpp:1722` (which previously left dynguid WSG flags `90000`/`90001` stuck despawned for 24 hours while `m_activeEvents` remained active); also added `GameObject::SetForcedDespawn(bool forced = true)` and cleared `m_forcedDespawn` on immediate respawn of a live `GO_JUST_DEACTIVATED` object.
 - **`SpawnManager` Zero-Delay Reset & Deferred List Scan (`src/game/Maps/SpawnManager.cpp`):** Updated `RespawnGameObject` and `RespawnCreature` to always reset `spawnInfo.SetRespawnTime(now + respawnDelay)` even when `respawnDelay == 0` (so a same-tick `ConstructForMap` deferral retries on the next tick instead of staying at `+86400s`) and to scan `m_deferredSpawns` alongside `m_spawns`.
 - **WSG Flag Click Validation, Offline FC Respawn & 5s Self-Heal Watchdog (`src/game/Entities/GameObject.cpp`, `src/game/BattleGround/BattleGroundWS.{h,cpp}`):** Added `GAMEOBJECT_TYPE_FLAGSTAND` / `GAMEOBJECT_TYPE_FLAGDROP` guards in `GameObject::CanUseNow` requiring `GO_READY`, `!IsInRemoveList`, and opposing-team base flag clicks; made `ProcessFlagPickUpFromBase` / `ProcessDroppedFlagActions` return `bool` so `BattleGroundWS::HandleEvent` only deactivates the GO when accepted (stripping phantom carrier auras on rejected/duplicate clicks when not the actual carrier); fixed `BattleGroundWS::RemovePlayer` offline FC respawn (`GetTeamIdByTeamIndex(data.second)` instead of `data.first`); and added a 5-second watchdog in `BattleGroundWS::Update` that respawns any missing/deactivated base flag whenever logically `ON_BASE && !m_flagOnRespawn && !IsFlagPickedUp && IsActiveEvent`.
+
+---
+
+## 4f. Windows Console QuickEdit Freeze-Proofing (`b467cdbb4`, `local-custom`)
+
+- **Disable QuickEdit Mode at Interactive Startup (`src/mangosd/Main.cpp`):** Clears `ENABLE_QUICK_EDIT_MODE` (with `ENABLE_EXTENDED_FLAGS`) on `STD_INPUT_HANDLE` under `#ifdef _WIN32` after service-mode argument dispatch so accidental clicks inside the `mangosd.exe` console window cannot enter Windows `"Select"` selection mode and block `Log::outBasic` (`stdout`) / `WorldRunnable`. Gracefully no-ops when `stdin` is redirected or running without a console.
 
 ---
 
