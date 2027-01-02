@@ -5,7 +5,7 @@
 > - The **`living-azeroth`** branch (renamed from `local-custom`) is a permanent **CMaNGOS Classic (Vanilla 1.12.1)-only hard fork** requiring paired **`siactive/mangos-classic` (`living-azeroth`) + `siactive/playerbots` (`living-azeroth`)**.
 > - TBC (`MANGOSBOT_ONE`), WotLK (`MANGOSBOT_TWO`), Death Knight, bundled PlayerBots `ahbot`, and non-CMaNGOS (`MANGOS`) code have been permanently removed — this branch **will not compile** on TBC, WotLK, or stock upstream `cmangos/mangos-classic`.
 > - For the last pre-hard-fork multi-expansion-compatible snapshot, use branch **`archive/pre-vanilla-hardfork`** or tag **`v2-pre-vanilla-fork-baseline`** (`master` remains untouched at the upstream `cmangos` fork point).
-> - **Phase 1 Organic Living-World Defaults:** Paired with `siactive/playerbots` (`living-azeroth`), Phase 1 introduces owned `GoalLease` arbitration, bounded `TownErrandPlan` checklists, shared per-map `SquadBlackboard` coordination, `FactionMarketLedger` live faction AH event hooks, `BotBudgetPlanner`, and organic consumable defaults (`CheatFreeAmmo = 0`, `CheatFreeFoodAndWater = 0`, `CheatFreePoisons = 0`), while `CheatFreeClassReagents = 1`, `CheatFreeSoulShards = 1`, `taxi`, and `breath` remain QoL-exempt by default (`BUILD_PLAYERBOTS_TESTS = OFF`).
+> - **Phase 1 & Phase 2 Organic Living-World Architecture:** Paired with `siactive/playerbots` (`living-azeroth`), Phase 1 introduces owned `GoalLease` arbitration, bounded `TownErrandPlan` checklists, shared per-map `SquadBlackboard` coordination, `FactionMarketLedger` live faction AH event hooks, `BotBudgetPlanner`, and organic consumable defaults (`CheatFreeAmmo = 0`, `CheatFreeFoodAndWater = 0`, `CheatFreePoisons = 0`; `CheatFreeClassReagents = 1`, `CheatFreeSoulShards = 1`, `taxi`, and `breath` remain QoL-exempt; `BUILD_PLAYERBOTS_TESTS = OFF`). Phase 2 adds persistent bot profiles/social graph/episodic memory & autonomous bot guilds (`m2a_bot_social_memory.sql`, auto-created on boot), pooled Keep-Alive actionable Ollama LLM chat, scoped dual-channel combat + `SpatialUtilitySolver`, and the 139-spec data-driven `BossEncounterDriver` (`−8,623` net LOC, `−1.36 MB` binary shrink).
 
 This fork of [`cmangos/mangos-classic`](https://github.com/cmangos/mangos-classic) (based on `02156d7`) is designed to run **paired** with [`siactive/playerbots`](https://github.com/siactive/playerbots) (`living-azeroth` branch) to power a smooth, authentic Vanilla 1.12.1 realm with **2,000–2,300+ active bots**.
 
@@ -43,6 +43,7 @@ Stock CMaNGOS runs bot AI and pathfinding on the same thread that drives the gam
 | Phase M0A (`1h30m`, concurrent w/ live prod) | ~2,115 | **38.03 ms EK / 27.88 ms Kal** | **71.63 ms EK / 57.79 ms Kal** | Flyweight factories + tick value cache + `m_isBot` + 82-trigger consolidation; RAM flatlined at `5.74 GiB` (vs prod `12.89 GB` @ 256m), `sense.wall` `5.77 ms` (`-40.6%`), `def` `0.20 ms` (`-96.7%`), 0 crashes |
 | Milestone M0B (`30m`, standalone) | ~2,258 | **32.49 ms EK / 29.99 ms Kal** | **56.33 ms EK / 54.02 ms Kal** | Clean Vanilla 1.12.1 hard-fork strip (`~-55.8K` C++/.conf LOC + `-1.67M` SQL lines, build `-16%`), `2.616 MB/bot` Priv (`5.91 GB` flatline), bonus `Group.cpp` shutdown UAF caught & fixed (`CLEAN_SHUTDOWN`, 0 dumps) |
 | Phase 1 M1A–M1C (`30m` each, concurrent w/ live prod) | ~2,207–2,292 | **31.60–34.29 ms EK / 30.61–35.04 ms Kal** | **63.97–81.39 ms EK / 58.74–81.28 ms Kal** | `GoalLease` + `TownErrandPlan` (`in_capitals -40`), `SquadBlackboard` (`in_dungeons +52%`, 16 boss `DONE` kills), `FactionMarketLedger` + `BotBudgetPlanner` + organic ammo/food/poisons (`AH +249`, `2.604 MB/bot` Priv, 0 crashes/asserts) |
+| Phase 2 M2A–M2C (`30m` each, concurrent w/ live prod) | ~2,118–2,210 | **32.36–33.74 ms EK / 33.35–35.28 ms Kal** | **73.93–75.53 ms EK / 70.45–76.07 ms Kal** | Persistent social memory (`2,810` profiles / `6,930+` edges / `3,273+` memories), scoped dual-channel combat (`sense.apply -0.31 ms` EK) + 24-pt `SpatialUtilitySolver`, 139-spec `BossEncounterDriver` (`−8,623` LOC, `mangosd.exe −1.36 MB`, `+115` dungeon clears / 30m w/ `0` ghosts, `[TravelPath] 1.75 ms`, `0` crashes) |
 
 ### Windows Hybrid CPU Hosting Note (Intel 12th–14th Gen / Core Ultra P+E Cores)
 
@@ -113,7 +114,7 @@ Dozens of stock ScriptDevAI crashes, soft-locks, missing spawns, and broken boss
 
 ## 6. Custom SQL Migrations (`sql/custom/`)
 
-Apply to the world database (`classicmangos`) as needed. All scripts are designed to be idempotent:
+Apply to the world database (`classicmangos`) as needed (except `m2a_bot_social_memory.sql`, which targets `classiccharacters` and also auto-creates on boot). All scripts are designed to be idempotent:
 
 | SQL File | Purpose |
 |---|---|
@@ -126,6 +127,7 @@ Apply to the world database (`classicmangos`) as needed. All scripts are designe
 | `wc_travelnodes_offmesh_links.sql` | Adds navmesh-verified Wailing Caverns chasm jump/drop bot travel links. |
 | `r3_graveyard_and_deadmines_fixes.sql` | Adds Map 0/1 graveyard fallbacks, Mount Hyjal graveyard link, and fixes Defias Overseer spawn pathing. |
 | `raid_mechanics_fixes.sql` | Starts AQ40's Twin Emperors gate closed until Huhuran falls and fixes Eye Tentacle *Mind Flay*. |
+| `m2a_bot_social_memory.sql` | **(`classiccharacters`, auto-created on boot):** Creates `ai_playerbot_profile`, `ai_playerbot_social`, `ai_playerbot_memory`, and `ai_playerbot_guild_culture` for Phase 2 persistent bot identity, social graph, episodic memory, and autonomous bot guild culture. |
 
 ---
 
@@ -298,6 +300,15 @@ Paired with `siactive/playerbots` Phase 1 (`M1A` `da73e43a` + `M1B` `a4e56232` +
 
 - **Live Auction Sale & Expiry Hooks (`src/game/AuctionHouse/AuctionHouseMgr.cpp`, `+14` lines):** Under `#ifdef ENABLE_PLAYERBOTS`, hooked `AuctionHouseMgr::SendAuctionSuccessfulMail()` to notify `sFactionMarketLedger.OnAuctionSold(auction->houseid, auction->itemTemplate, auction->itemCount, auction->bid)` and `AuctionHouseMgr::SendAuctionExpiredMail()` to notify `sFactionMarketLedger.OnAuctionExpired(auction->houseid, auction->itemTemplate, auction->itemCount)` (O(1) dedicated history lock, zero DB queries, zero lock nesting).
 - **FetchContent Pairing (`src/CMakeLists.txt`):** Updated PlayerBots `FetchContent_Declare` `GIT_TAG` from `local-custom` to `living-azeroth`.
+
+---
+
+## 4j. Phase 2 (`M2A`–`M2C`): Persistent Social Memory DB Schema & Clean Shutdown Flush (`464e51c6b`, `living-azeroth`)
+
+Paired with `siactive/playerbots` Phase 2 (`M2A` `7aa1ed38` + `M2B` `4d4c7a58` + `M2C` `66568903`; verified across three 30-minute concurrent soaks at `2,118–2,210` bots: `CLEAN_SHUTDOWN`, `0` crashes/asserts/warnings, EK `32.36–33.74 ms`, RAM `~2.60–2.68 MB/bot`, `mangosd.exe −1.36 MB`).
+
+- **Additive Social Memory Schema (`sql/custom/m2a_bot_social_memory.sql`, `+58` lines):** Idempotent `CREATE TABLE IF NOT EXISTS` migration for `classiccharacters` defining `ai_playerbot_profile`, `ai_playerbot_social`, `ai_playerbot_memory`, and `ai_playerbot_guild_culture` (also auto-executed idempotently at boot by `BotSocialMgr::Init()`).
+- **Clean Shutdown Flush & LLM Worker Pool Stop (`src/game/World/World.cpp`, `+11` lines):** Under `#ifdef ENABLE_PLAYERBOTS`, stops/joins the pooled `PlayerbotLLMInterface` worker threads and flushes all dirty `sBotSocialMgr` and `sAutonomousGuildMgr` records cleanly inside `World::CleanupsBeforeStop()` before MariaDB shutdown.
 
 ---
 
