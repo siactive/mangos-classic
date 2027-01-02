@@ -29,7 +29,7 @@ if(BUILD_PLAYERBOTS)
     PlayerBots
     SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/modules/PlayerBots"
     GIT_REPOSITORY "https://github.com/siactive/playerbots.git"
-    GIT_TAG "local-custom"
+    GIT_TAG "living-azeroth"
   )
 
   FetchContent_GetProperties(PlayerBots)
