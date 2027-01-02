@@ -79,9 +79,12 @@
 #endif
 
 #ifdef ENABLE_PLAYERBOTS
+#include "playerbot/AutonomousGuildMgr.h"
 #include "playerbot/BotAsyncTaskPool.h"
 #include "playerbot/BotSenseTaskPool.h"
+#include "playerbot/BotSocialMgr.h"
 #include "playerbot/PlayerbotAIConfig.h"
+#include "playerbot/PlayerbotLLMInterface.h"
 #include "playerbot/RandomPlayerbotMgr.h"
 #endif
 
@@ -173,9 +176,12 @@ World::~World()
 void World::CleanupsBeforeStop()
 {
 #ifdef ENABLE_PLAYERBOTS
+    PlayerbotLLMInterface::StopWorkerPool();
     ai::BotSenseTaskPool::Instance().Shutdown();
     ai::BotAsyncTaskPool::Instance().Shutdown();
     sRandomPlayerbotMgr.LogoutAllBots();
+    sBotSocialMgr.FlushAllToDb();
+    sAutonomousGuildMgr.FlushAllToDb();
 #endif
     KickAll(true);                                   // save and kick all players
     UpdateSessions(1);                               // real players unload required UpdateSessions call
@@ -1476,6 +1482,11 @@ void World::SetInitialWorldSettings()
 
 #ifdef ENABLE_PLAYERBOTS
     sPlayerbotAIConfig.Initialize();
+    if (sPlayerbotAIConfig.enabled)
+    {
+        sBotSocialMgr.Init();
+        sAutonomousGuildMgr.Init();
+    }
 #endif
 
     // Initialize Honor maintenance & standing list after PlayerbotAIConfig so random-bot account caps apply at boot
