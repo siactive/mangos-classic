@@ -34,6 +34,10 @@
 #include "Server/WorldSession.h"
 #include "Mails/Mail.h"
 
+#ifdef ENABLE_PLAYERBOTS
+#include "playerbot/FactionMarketLedger.h"
+#endif
+
 #include "Policies/Singleton.h"
 
 INSTANTIATE_SINGLETON_1(AuctionHouseMgr);
@@ -167,6 +171,11 @@ void AuctionHouseMgr::SendAuctionWonMail(AuctionEntry* auction)
 // call this method to send mail to auction owner, when auction is successful, it does not clear ram
 void AuctionHouseMgr::SendAuctionSuccessfulMail(AuctionEntry* auction)
 {
+#ifdef ENABLE_PLAYERBOTS
+    if (auction && auction->auctionHouseEntry)
+        sFactionMarketLedger.OnAuctionSold(auction->auctionHouseEntry->houseId, auction->itemTemplate, auction->itemCount, auction->bid);
+#endif
+
     ObjectGuid owner_guid = ObjectGuid(HIGHGUID_PLAYER, auction->owner);
     Player* owner = sObjectMgr.GetPlayer(owner_guid);
 
@@ -207,6 +216,11 @@ void AuctionHouseMgr::SendAuctionSuccessfulMail(AuctionEntry* auction)
 // does not clear ram
 void AuctionHouseMgr::SendAuctionExpiredMail(AuctionEntry* auction)
 {
+#ifdef ENABLE_PLAYERBOTS
+    if (auction && auction->auctionHouseEntry)
+        sFactionMarketLedger.OnAuctionExpired(auction->auctionHouseEntry->houseId, auction->itemTemplate, auction->itemCount);
+#endif
+
     // return an item in auction to its owner by mail
     Item* pItem = GetAItem(auction->itemGuidLow);
     if (!pItem)
